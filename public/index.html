@@ -1,0 +1,158 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Login | เห็ดโคนน้อย IOT</title>
+    
+    <link href="https://fonts.googleapis.com/css2?family=Kanit:wght@300;400;600&display=swap" rel="stylesheet">
+    <script src="https://cdn.tailwindcss.com"></script>
+
+    <script src="https://www.gstatic.com/firebasejs/8.10.0/firebase-app.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/8.10.0/firebase-auth.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/8.10.0/firebase-database.js"></script>
+
+    <script src="js/config.js"></script>
+
+    <script src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+    <script src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+    <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+    <script src="https://unpkg.com/lucide@latest"></script>
+
+    <style>
+        body {
+            font-family: 'Kanit', sans-serif;
+            background-color: #F2F2F7;
+        }
+        .glass-card {
+            background: rgba(255, 255, 255, 0.8);
+            backdrop-filter: blur(20px);
+            -webkit-backdrop-filter: blur(20px);
+            border: 1px solid rgba(255, 255, 255, 0.3);
+        }
+    </style>
+</head>
+<body class="flex items-center justify-center min-h-screen p-6">
+
+    <div id="login-root" class="w-full max-w-sm"></div>
+
+    <script type="text/babel">
+        const { useState, useEffect } = React;
+
+        const LoginPage = () => {
+            const [email, setEmail] = useState('');
+            const [password, setPassword] = useState('');
+            const [loading, setLoading] = useState(false);
+            const [error, setError] = useState('');
+
+            useEffect(() => {
+                if (window.lucide) window.lucide.createIcons();
+            }, []);
+
+            const handleLogin = (e) => {
+                e.preventDefault();
+                setLoading(true);
+                setError('');
+
+                // 🛡️ ใช้ window.auth จาก config.js
+                window.auth.signInWithEmailAndPassword(email, password)
+                    .then((userCredential) => {
+                        console.log("Login Success!");
+                        window.location.href = 'dashboard.html';
+                    })
+                    .catch((err) => {
+                        console.error("Login Error:", err);
+                        setLoading(false);
+                        
+                        // 🟢 ส่วนที่แก้ไข: แปล Code เป็นภาษาไทย
+                        let errorMessage = 'เข้าสู่ระบบไม่สำเร็จ กรุณาตรวจสอบข้อมูล';
+                        
+                        switch (err.code) {
+                            case 'auth/user-not-found':
+                                errorMessage = 'ไม่พบชื่อผู้ใช้งานนี้ในระบบ';
+                                break;
+                            case 'auth/wrong-password':
+                                errorMessage = 'รหัสผ่านไม่ถูกต้อง กรุณาลองใหม่อีกครั้ง';
+                                break;
+                            case 'auth/invalid-email':
+                                errorMessage = 'รูปแบบอีเมลไม่ถูกต้อง';
+                                break;
+                            case 'auth/user-disabled':
+                                errorMessage = 'บัญชีนี้ถูกระงับการใช้งาน';
+                                break;
+                            case 'auth/invalid-credential':
+                                errorMessage = 'อีเมลหรือรหัสผ่านไม่ถูกต้อง';
+                                break;
+                            case 'auth/too-many-requests':
+                                errorMessage = 'ลองผิดเกินจำนวนครั้งที่กำหนด บัญชีถูกล็อคชั่วคราว';
+                                break;
+                        }
+                        
+                        setError(errorMessage);
+                    });
+            };
+
+            return (
+                <div className="glass-card p-10 rounded-[3rem] shadow-2xl animate-in fade-in duration-500">
+                    <div className="text-center mb-10">
+                        <div className="w-20 h-20 bg-[#5D4037] rounded-[2rem] flex items-center justify-center mx-auto mb-4 shadow-xl text-white">
+                            <i data-lucide="sprout" style={{width: 40, height: 40}}></i>
+                        </div>
+                        <h1 className="text-2xl font-bold text-gray-800 tracking-tight">Farm Login</h1>
+                        <p className="text-gray-400 text-[10px] mt-2 uppercase tracking-[0.2em] font-bold">Mushroom Smart System</p>
+                    </div>
+
+                    <form onSubmit={handleLogin} className="space-y-6">
+                        <div className="space-y-2">
+                            <label className="text-[10px] font-bold text-gray-400 uppercase ml-4 tracking-widest">Email</label>
+                            <input 
+                                type="email" 
+                                required
+                                className="w-full px-6 py-4 bg-gray-50/50 border-none rounded-2xl focus:ring-2 focus:ring-[#5D4037]/20 outline-none text-sm transition-all"
+                                placeholder="admin@farm.com"
+                                value={email}
+                                onChange={(e) => setEmail(e.target.value)}
+                            />
+                        </div>
+
+                        <div className="space-y-2">
+                            <label className="text-[10px] font-bold text-gray-400 uppercase ml-4 tracking-widest">Password</label>
+                            <input 
+                                type="password" 
+                                required
+                                className="w-full px-6 py-4 bg-gray-50/50 border-none rounded-2xl focus:ring-2 focus:ring-[#5D4037]/20 outline-none text-sm transition-all"
+                                placeholder="••••••••"
+                                value={password}
+                                onChange={(e) => setPassword(e.target.value)}
+                            />
+                        </div>
+
+                        {error && (
+                            <div className="bg-red-50 text-red-500 text-[11px] text-center font-bold py-3 px-4 rounded-xl border border-red-100 flex items-center justify-center gap-2 animate-bounce">
+                                <i data-lucide="alert-circle" className="w-3 h-3"></i>
+                                {error}
+                            </div>
+                        )}
+
+                        <button 
+                            type="submit" 
+                            disabled={loading}
+                            className={`w-full py-5 rounded-2xl font-bold text-white shadow-lg transition-all active:scale-95
+                                ${loading ? 'bg-gray-300 cursor-not-allowed' : 'bg-[#5D4037] hover:shadow-[#5D4037]/30 hover:bg-[#3E2723]'}`}
+                        >
+                            {loading ? 'AUTHENTICATING...' : 'SIGN IN'}
+                        </button>
+                    </form>
+
+                    <div className="mt-10 text-center">
+                        <p className="text-[9px] text-gray-300 font-bold uppercase tracking-widest">© 2026 Smart Farm Developer</p>
+                    </div>
+                </div>
+            );
+        };
+
+        const root = ReactDOM.createRoot(document.getElementById('login-root'));
+        root.render(<LoginPage />);
+    </script>
+</body>
+</html>

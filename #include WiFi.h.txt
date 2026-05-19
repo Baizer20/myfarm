@@ -1,0 +1,100 @@
+#include <WiFi.h>
+#include <FirebaseESP32.h>
+#include <HTTPClient.h>
+
+// --- 1. ตั้งค่าการเชื่อมต่อ ---
+const char* ssid = "Chalerm255_2.4G"; 
+const char* password = "0806788899"; 
+const char* makeUrl = "https://hook.us2.make.com/9x76k681tx4aufgsqicpr50dzmtdssls";
+
+// รายละเอียด Firebase ของบอย
+#define DATABASE_URL "mushroom-smart-farm-default-rtdb.asia-southeast1.firebasedatabase.app" 
+#define DATABASE_SECRET "ZMjz0k4zuLnCGAEnNizbfYMeHNKqLaNvOaiVNcMg" 
+
+// --- 2. ระบุขาเซนเซอร์/อุปกรณ์ ---
+const int GAS_PIN = 35;       // เซนเซอร์ก๊าซ (Analog)
+const int SOIL_PIN = 34;      // เซนเซอร์ความชื้นดิน (Analog)
+const int PUMP_PIN = 25;      // ขาควบคุมปั๊มน้ำ (Relay)
+
+FirebaseData fbdo;
+FirebaseConfig config;
+FirebaseAuth auth;
+
+unsigned long lastTime = 0;
+unsigned long timerDelay = 600000; // ส่ง Webhook ทุก 10 นาที
+
+void setup() {
+  Serial.begin(115200);
+  pinMode(PUMP_PIN, OUTPUT);
+  digitalWrite(PUMP_PIN, LOW); // เริ่มต้นปิดปั๊มไว้ก่อน
+  
+  WiFi.begin(ssid, password);
+  Serial.print("Connecting to WiFi");
+  while (WiFi.status() != WL_CONNECTED) { 
+    delay(500); 
+    Serial.print("."); 
+  }
+  
+  Serial.println("\n[WiFi] Connected!");
+  
+  config.database_url = DATABASE_URL;
+  config.signer.tokens.legacy_token = DATABASE_SECRET;
+  Firebase.begin(&config, &auth);
+  Firebase.reconnectWiFi(true);
+  
+  Serial.println("[SYSTEM] Smart Farm Online & Linked to Dashboard!");
+}
+
+void loop() {
+  // 3. อ่านค่าเซนเซอร์จริง
+  // หมายเหตุ: บอยสามารถเปลี่ยน random เป็นการอ่านจาก DHT22 หรือเซนเซอร์จริงได้เลย
+  float t = 30 + (random(0, 40) / 10.0);  // ค่าอุณหภูมิ (temp_c)
+  float h = 65 + random(0, 20);             // ค่าความชื้น (hum_air)
+  
+  int soilRaw = analogRead(SOIL_PIN); 
+  int soilPercent = map(soilRaw, 4095, 0, 0, 100); // แปลงค่าเป็น % (soil_moisture)
+  
+  float gasValue = (analogRead(GAS_PIN) / 409.5); 
+
+  // 4. อัปเดตข้อมูลขึ้น Firebase (Sync กับหน้า Dashboard)
+  FirebaseJson j;
+  j.add("temp_c", t);            // ตรงกับ parseFloat(d.temp_c) ใน JS
+  j.add("hum_air", h);           // ตรงกับ d.hum_air ใน JS
+  j.add("soil_moisture", soilPercent); // ตรงกับ d.soil_moisture ใน JS
+  j.add("gas_raw", gasValue);
+  
+  if (Firebase.updateNode(fbdo, "/sensor", j)) {
+    Serial.printf("[PUSH] Temp: %.1f, Humid: %.1f, Soil: %d%%\n", t, h, soilPercent);
+  } else {
+    Serial.println("[ERROR] " + fbdo.errorReason());
+  }
+
+  // 5. ระบบ Webhook ลง Google Sheets (ผ่าน Make.com)
+  if ((millis() - lastTime) > timerDelay) {
+    if (WiFi.status() == WL_CONNECTED) {
+      HTTPClient http;
+      http.begin(makeUrl);
+      http.addHeader("Content-Type", "application/json");
+      String jsonStr;
+      j.toString(jsonStr);
+      int httpCode = http.POST(jsonStr);
+      http.end();
+    }
+    lastTime = millis();
+  }
+
+  // 6. ควบคุมปั๊มน้ำจากหน้า Dashboard (Real-time)
+  // รับค่าจาก /control/water_pump (ค่า 0 คือปิด, 1-10 คือเปิดตามความแรง)
+  if (Firebase.getInt(fbdo, "/control/water_pump")) {
+    int intensity = fbdo.intData();
+    if (intensity > 0) {
+      digitalWrite(PUMP_PIN, HIGH); // สั่งเปิดรีเลย์
+      Serial.println("[CONTROL] Water Pump: ON (Level " + String(intensity) + ")");
+    } else {
+      digitalWrite(PUMP_PIN, LOW);  // สั่งปิดรีเลย์
+      Serial.println("[CONTROL] Water Pump: OFF");
+    }
+  }
+  
+  delay(2000); // หน่วงเวลา 2 วินาทีต่อรอบ (ปรับได้ตามความเหมาะสม)
+}

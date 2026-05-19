@@ -1,0 +1,308 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Alert Manager | Mushroom Smart Farm</title>
+    <link href="https://fonts.googleapis.com/css2?family=Kanit:wght@300;400;600;700&display=swap" rel="stylesheet">
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <script src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+    <script src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+    <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@emailjs/browser@3/dist/email.min.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/8.10.0/firebase-app.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/8.10.0/firebase-database.js"></script>
+
+    <style>
+        body { background-color: #F2F2F7; }
+        .glass-card { background: rgba(255, 255, 255, 0.85); backdrop-filter: blur(25px); border: 1px solid rgba(255, 255, 255, 0.5); }
+        .no-scrollbar::-webkit-scrollbar { display: none; }
+        .animate-in { animation: fadeIn 0.4s ease-out; }
+        @keyframes fadeIn { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: translateY(0); } }
+        .btn-active:active { transform: scale(0.95); }
+        .input-focus:focus { border-color: #344E41; background: white; box-shadow: 0 0 0 4px rgba(52, 78, 65, 0.05); }
+        .system-config-label { font-size: 10px; font-weight: 900; color: #9CA3AF; text-transform: uppercase; letter-spacing: 0.1em; margin-left: 1rem; margin-bottom: 0.5rem; display: block; }
+    </style>
+</head>
+<body class="font-['Kanit'] text-sm overflow-x-hidden">
+
+    <div id="notification-root"></div>
+
+    <script type="text/babel">
+        const { useState, useEffect, useCallback } = React;
+
+        // --- 1. CONFIG (Firebase) ---
+        const firebaseConfig = { 
+            databaseURL: "https://mushroom-smart-farm-default-rtdb.asia-southeast1.firebasedatabase.app" 
+        };
+        if (!firebase.apps.length) firebase.initializeApp(firebaseConfig);
+        const db = firebase.database();
+
+        // --- 2. CONFIG (EmailJS) ---
+        emailjs.init("VrGgkpxPtU-TIQvrI");
+        const SERVICE_ID = "service_qysts07";
+        const TEMPLATE_ID = "template_te3eg6h";
+
+        const Icon = ({ name, size = 20, className = "" }) => {
+            useEffect(() => { if (window.lucide) window.lucide.createIcons(); }, []);
+            return <i data-lucide={name} style={{ width: size, height: size }} className={className}></i>;
+        };
+
+        const SharedNavbar = ({ activePage }) => (
+            <div className="fixed bottom-6 left-6 right-6 bg-white/80 backdrop-blur-2xl border border-white/20 rounded-[2.5rem] px-10 py-5 z-[200] flex justify-between items-center shadow-2xl">
+                <button onClick={() => window.location.href = 'dashboard.html'} className={`flex flex-col items-center gap-1 transition-all ${activePage === 'home' ? 'text-[#344E41] scale-110' : 'text-gray-300'}`}>
+                    <Icon name="layout-grid" size={24} /><span className="text-[10px] font-bold uppercase tracking-tighter">หน้าหลัก</span>
+                </button>
+                <button onClick={() => window.location.href = 'analytics.html'} className={`flex flex-col items-center gap-1 transition-all ${activePage === 'analytics' ? 'text-[#344E41] scale-110' : 'text-gray-300'}`}>
+                    <Icon name="bar-chart-3" size={24} /><span className="text-[10px] font-bold uppercase tracking-tighter">วิเคราะห์</span>
+                </button>
+                <button onClick={() => window.location.href = 'notifications.html'} className={`flex flex-col items-center gap-1 transition-all ${activePage === 'alert' ? 'text-[#344E41] scale-110' : 'text-gray-300'}`}>
+                    <Icon name="bell" size={24} /><span className="text-[10px] font-bold uppercase tracking-tighter">แจ้งเตือน</span>
+                </button>
+            </div>
+        );
+
+        const NotificationPage = () => {
+            const [lineWebhook, setLineWebhook] = useState('');
+            const [emailList, setEmailList] = useState([]); // เก็บเป็น Array ของอีเมล
+            const [newEmail, setNewEmail] = useState(''); // เก็บค่าที่กำลังพิมพ์
+            const [broadcastMsg, setBroadcastMsg] = useState('');
+            const [isAction, setIsAction] = useState(false);
+            const [alerts, setAlerts] = useState([]);
+
+            const sendAlert = useCallback(async (msg, type = 'info') => {
+                const currentWebhook = lineWebhook || "https://hook.us2.make.com/9x76k681tx4aufgsqicpr50dzmtdssls";
+                const emailString = emailList.join(', ');
+                
+                const payload = { 
+                    message: msg, 
+                    emails: emailString,
+                    timestamp: new Date().toLocaleString('th-TH'),
+                    sender: "Smart Farm Admin"
+                };
+
+                try {
+                    await db.ref('/alerts_queue').push({ ...payload, status: 'pending' });
+
+                    fetch(currentWebhook, {
+                        method: 'POST',
+                        mode: 'no-cors',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify(payload)
+                    });
+
+                    if (emailList.length > 0) {
+                        for (const mail of emailList) {
+                            emailjs.send(SERVICE_ID, TEMPLATE_ID, { to_email: mail, message: msg });
+                        }
+                    }
+
+                    await db.ref('/alerts').push({ message: msg, time: Date.now(), type: type });
+                    return true;
+                } catch (err) { return false; }
+            }, [lineWebhook, emailList]);
+
+            useEffect(() => {
+                const settingsRef = db.ref('/settings/notifications');
+                settingsRef.on('value', snap => {
+                    const data = snap.val();
+                    if (data) {
+                        if (data.line_webhook) setLineWebhook(data.line_webhook);
+                        if (data.email_receiver) {
+                            // แปลงจาก string ใน DB กลับเป็น Array
+                            const savedEmails = data.email_receiver.split(',').map(e => e.trim()).filter(e => e);
+                            setEmailList(savedEmails);
+                        }
+                    }
+                });
+
+                const alertRef = db.ref('/alerts').limitToLast(10);
+                alertRef.on('value', snap => {
+                    const data = snap.val();
+                    if (data) {
+                        setAlerts(Object.entries(data).map(([id, val]) => ({
+                            id, ...val, timeStr: new Date(val.time).toLocaleTimeString('th-TH')
+                        })).reverse());
+                    }
+                });
+
+                return () => { settingsRef.off(); alertRef.off(); };
+            }, []);
+
+            // เพิ่มอีเมลเข้าลิสต์
+            const addEmail = () => {
+                if (!newEmail.trim()) return;
+                if (!newEmail.includes('@')) return alert("รูปแบบอีเมลไม่ถูกต้อง");
+                if (emailList.includes(newEmail.trim())) return alert("อีเมลนี้มีอยู่แล้ว");
+                
+                setEmailList([...emailList, newEmail.trim()]);
+                setNewEmail(''); // ล้างช่องกรอก
+            };
+
+            // ลบอีเมลออกจากลิสต์
+            const removeEmail = (index) => {
+                const updatedList = emailList.filter((_, i) => i !== index);
+                setEmailList(updatedList);
+            };
+
+            const handleSaveConfig = () => {
+                setIsAction(true);
+                db.ref('/settings/notifications').update({
+                    line_webhook: lineWebhook.trim(),
+                    email_receiver: emailList.join(', '), // บันทึกกลับเป็น string คั่นด้วย comma
+                    updated_at: firebase.database.ServerValue.TIMESTAMP
+                }).then(() => {
+                    alert("✅ บันทึกการตั้งค่าทีมเรียบร้อย!");
+                    setIsAction(false);
+                }).catch(err => {
+                    alert("❌ บันทึกไม่สำเร็จ: " + err.message);
+                    setIsAction(false);
+                });
+            };
+
+            const handleQuickNotify = async () => {
+                setIsAction(true);
+                await sendAlert("🔔 แจ้งเตือนด่วน: ตรวจสอบระบบฟาร์มประจำวัน");
+                alert("🚀 ส่งสัญญาณเรียบร้อย!");
+                setIsAction(false);
+            };
+
+            const handleBroadcast = async () => {
+                if (!broadcastMsg.trim()) return alert("กรุณาพิมพ์ข้อความ!");
+                setIsAction(true);
+                await sendAlert(`📢 ประกาศ: ${broadcastMsg}`);
+                setBroadcastMsg('');
+                alert("🚀 ประกาศเรียบร้อย!");
+                setIsAction(false);
+            };
+
+            return (
+                <div className="min-h-screen p-6 pb-40 max-w-lg mx-auto animate-in text-sm font-['Kanit']">
+                    <header className="mb-10 pt-6 flex justify-between items-end">
+                        <div>
+                            <p className="text-[#344E41] text-[10px] font-black uppercase tracking-[0.3em] opacity-40 mb-1">ศูนย์บัญชาการ</p>
+                            <h1 className="text-3xl font-black text-[#1B2E24] tracking-tight leading-none">การแจ้งเตือน</h1>
+                        </div>
+                        <button 
+                            onClick={handleQuickNotify}
+                            disabled={isAction}
+                            className="w-14 h-14 bg-red-600 text-white rounded-2xl shadow-xl shadow-red-200 btn-active flex items-center justify-center transition-all hover:bg-red-700"
+                        >
+                            <Icon name="bell-ring" size={28} />
+                        </button>
+                    </header>
+
+                    {/* Broadcast Section */}
+                    <div className="glass-card p-8 rounded-[3rem] shadow-xl mb-6 border-l-[10px] border-blue-500">
+                        <h3 className="font-bold text-gray-800 mb-6 flex items-center gap-2 text-base"><Icon name="megaphone" size={22} className="text-blue-600"/> ข้อความออกอากาศ</h3>
+                        <textarea 
+                            className="w-full p-6 bg-gray-50/50 border-none rounded-[2rem] text-sm outline-none focus:ring-4 focus:ring-blue-500/10 transition-all resize-none h-28 mb-4 shadow-inner"
+                            placeholder="พิมพ์ข้อความที่ต้องการแจ้งเตือน..."
+                            value={broadcastMsg}
+                            onChange={(e) => setBroadcastMsg(e.target.value)}
+                        />
+                        <button 
+                            onClick={handleBroadcast}
+                            disabled={isAction}
+                            className="w-full py-5 bg-[#1B2E24] text-white rounded-[2rem] font-bold text-xs uppercase shadow-lg btn-active flex items-center justify-center gap-2"
+                        >
+                            <Icon name="send" size={18} /> {isAction ? "กำลังส่ง..." : "ส่งประกาศเดี๋ยวนี้"}
+                        </button>
+                    </div>
+
+                    {/* System Config Section */}
+                    <div className="glass-card p-8 rounded-[3rem] shadow-xl mb-8 space-y-6">
+                        <div className="flex items-center justify-between mb-2">
+                            <div className="flex items-center gap-3">
+                                <Icon name="settings-2" size={24} className="text-[#344E41]"/>
+                                <h3 className="font-bold text-gray-800 text-lg">การกำหนดค่าระบบ</h3>
+                            </div>
+                            <span className="text-[10px] bg-green-100 text-green-700 px-4 py-1.5 rounded-full font-black uppercase tracking-wider">Cloud Synced</span>
+                        </div>
+                        
+                        <div className="space-y-6 pt-2">
+                            <div>
+                                <label className="system-config-label">MAKE.COM WEBHOOK URL</label>
+                                <input 
+                                    className="w-full p-5 bg-gray-50/70 border-none rounded-[1.8rem] text-[10px] outline-none font-mono shadow-inner input-focus transition-all" 
+                                    value={lineWebhook} 
+                                    onChange={e => setLineWebhook(e.target.value)} 
+                                    placeholder="https://hook.us2.make.com/..."
+                                />
+                            </div>
+                            
+                            {/* Email Management Section */}
+                            <div>
+                                <label className="system-config-label">เพิ่มรายชื่อทีม (Email Recipients)</label>
+                                <div className="flex gap-2 mb-4 px-1">
+                                    <input 
+                                        type="email"
+                                        className="flex-1 p-5 bg-gray-50/70 border-none rounded-[1.8rem] text-xs outline-none shadow-inner input-focus transition-all"
+                                        placeholder="พิมพ์อีเมล เช่น admin@mail.com"
+                                        value={newEmail}
+                                        onChange={(e) => setNewEmail(e.target.value)}
+                                        onKeyPress={(e) => e.key === 'Enter' && addEmail()}
+                                    />
+                                    <button 
+                                        onClick={addEmail}
+                                        className="w-14 h-14 bg-[#344E41] text-white rounded-[1.5rem] flex items-center justify-center shadow-lg btn-active hover:bg-[#1B2E24]"
+                                    >
+                                        <Icon name="plus" size={24} />
+                                    </button>
+                                </div>
+
+                                {/* รายการอีเมลที่เพิ่มแล้ว */}
+                                <div className="flex flex-wrap gap-2 px-2 min-h-[40px]">
+                                    {emailList.length > 0 ? emailList.map((email, idx) => (
+                                        <div key={idx} className="flex items-center gap-2 bg-[#344E41]/10 text-[#344E41] py-2 px-4 rounded-full border border-[#344E41]/20 animate-in">
+                                            <span className="text-[11px] font-bold">{email}</span>
+                                            <button onClick={() => removeEmail(idx)} className="text-red-500 hover:text-red-700 transition-colors">
+                                                <Icon name="x-circle" size={16} />
+                                            </button>
+                                        </div>
+                                    )) : (
+                                        <p className="text-[10px] text-gray-400 italic py-2 ml-2">ยังไม่มีอีเมลในทีม กดปุ่ม + เพื่อเพิ่ม</p>
+                                    )}
+                                </div>
+                            </div>
+                        </div>
+
+                        <button 
+                            onClick={handleSaveConfig} 
+                            disabled={isAction}
+                            className="w-full py-5 bg-[#344E41] text-white rounded-[2rem] font-bold text-xs uppercase shadow-lg btn-active flex items-center justify-center gap-3 hover:bg-[#2A3E34] transition-all"
+                        >
+                            <Icon name="save" size={18} /> 
+                            {isAction ? "กำลังบันทึก..." : "บันทึกรายชื่อทีมถาวร"}
+                        </button>
+                    </div>
+
+                    {/* Activity Logs */}
+                    <div className="glass-card p-8 rounded-[3rem] shadow-xl mb-8">
+                        <h3 className="font-bold text-gray-800 mb-6 flex items-center gap-2 italic text-base text-[#344E41]"><Icon name="activity" size={22}/> Recent Activity</h3>
+                        <div className="space-y-4 max-h-[250px] overflow-y-auto no-scrollbar">
+                            {alerts.map((a) => (
+                                <div key={a.id} className="flex gap-4 p-4 bg-white/50 rounded-3xl border border-white items-center shadow-sm">
+                                    <div className={`p-2 rounded-xl ${a.type === 'temp' ? 'bg-orange-100 text-orange-600' : 'bg-green-100 text-green-600'}`}>
+                                        <Icon name={a.type === 'temp' ? 'thermometer-sun' : 'check-circle'} size={16}/>
+                                    </div>
+                                    <div className="flex-1 overflow-hidden">
+                                        <p className="text-[11px] font-bold text-gray-700 leading-tight">{a.message}</p>
+                                        <p className="text-[9px] text-gray-400 mt-1 font-medium italic tracking-wide">{a.timeStr}</p>
+                                    </div>
+                                </div>
+                            ))}
+                        </div>
+                    </div>
+
+                    <SharedNavbar activePage="alert" />
+                </div>
+            );
+        };
+
+        const root = ReactDOM.createRoot(document.getElementById('notification-root'));
+        root.render(<NotificationPage />);
+    </script>
+</body>
+</html>

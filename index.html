@@ -1,0 +1,300 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Mushroom Smart Farm Pro 2026</title>
+    
+    <link href="https://fonts.googleapis.com/css2?family=Kanit:wght@200;300;400;500;600&display=swap" rel="stylesheet">
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@emailjs/browser@3/dist/email.min.js"></script>
+    
+    <script src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+    <script src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+    <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+    <script src="https://unpkg.com/lucide@latest"></script>
+
+    <script src="https://www.gstatic.com/firebasejs/8.10.0/firebase-app.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/8.10.0/firebase-database.js"></script>
+
+    <style>
+        body { font-family: 'Kanit', sans-serif; background-color: #FAF8F5; color: #3E2723; }
+        .no-scrollbar::-webkit-scrollbar { display: none; }
+        .custom-scrollbar::-webkit-scrollbar { width: 5px; }
+        .custom-scrollbar::-webkit-scrollbar-thumb { background: #D7CCC8; border-radius: 10px; }
+        .custom-scrollbar::-webkit-scrollbar-thumb:hover { background: #8D6E63; }
+        .animate-in { animation: fadeIn 0.3s ease-out; }
+        @keyframes fadeIn { from { opacity: 0; transform: translateY(5px); } to { opacity: 1; transform: translateY(0); } }
+    </style>
+</head>
+<body>
+    <div id="root"></div>
+
+    <script type="text/babel">
+        const { useState, useEffect, useMemo } = React;
+
+        const firebaseConfig = { databaseURL: "https://mushroom-smart-farm-default-rtdb.asia-southeast1.firebasedatabase.app" };
+        if (!firebase.apps.length) firebase.initializeApp(firebaseConfig);
+        const db = firebase.database();
+
+        emailjs.init("VrGgkpxPtU-TIQvrI");
+        const SERVICE_ID = "service_qysts07";
+        const TEMPLATE_ID = "template_te3eg6h";
+
+        const Icon = ({ name, size = 20, className = "" }) => {
+            useEffect(() => { if (window.lucide) window.lucide.createIcons(); }, []);
+            return <i data-lucide={name} style={{ width: size, height: size }} className={className}></i>;
+        };
+
+        const App = () => {
+            const [greenhouses, setGreenhouses] = useState([{ id: 1, name: 'โรงเรือนที่ 1 (หลัก)' }]);
+            const [activeId, setActiveId] = useState(1);
+            const [isModalOpen, setIsModalOpen] = useState(false);
+            
+            const [emailInput, setEmailInput] = useState('');
+            const [emailList, setEmailList] = useState(() => JSON.parse(localStorage.getItem('mushroom_email_list')) || []);
+            const [lineWebhook, setLineWebhook] = useState('');
+            
+            const [sensor, setSensor] = useState({ temp: 0, humid: 0, soil: 65, lux: 0, co2: 0 });
+            const [tempHistory, setTempHistory] = useState([]);
+            const [allLogs, setAllLogs] = useState(() => JSON.parse(localStorage.getItem('mushroom_all_logs')) || []);
+            const [filterDate, setFilterDate] = useState(new Date().toISOString().split('T')[0]);
+            const [isLightActive, setIsLightActive] = useState(false);
+            
+            const [devices, setDevices] = useState([
+                { id: 'd1', name: 'พัดลมระบายอากาศ', value: 4, dbKey: 'fan_status', type: 'fan' },
+                { id: 'd2', name: 'ระบบพ่นหมอก', value: 0, dbKey: 'water_pump', type: 'droplets' }
+            ]);
+
+            const [newDevName, setNewDevName] = useState('');
+            const [newDevType, setNewDevType] = useState('fan');
+
+            useEffect(() => {
+                const webhookRef = db.ref('/settings/line_webhook');
+                webhookRef.on('value', (snapshot) => {
+                    const savedUrl = snapshot.val();
+                    if (savedUrl) setLineWebhook(savedUrl);
+                });
+
+                const sensorRef = db.ref('/sensor');
+                sensorRef.on('value', (snap) => {
+                    const d = snap.val();
+                    if (d) {
+                        const now = new Date();
+                        const hour = now.getHours();
+                        const timeStr = now.toLocaleTimeString('th-TH', { hour: '2-digit', minute: '2-digit' });
+                        const dateStr = now.toISOString().split('T')[0];
+                        
+                        const t = parseFloat(d.temp_c) || 0;
+                        
+                        // [MIKU UPDATED] ดึงค่าแสงจริงจากบอร์ด ถ้าไม่มีให้จำลองตามช่วงเวลาที่บอยต้องการ
+                        let finalLux = d.light_lux; 
+                        if (finalLux === undefined) {
+                            finalLux = (hour >= 6 && hour < 18) 
+                                ? Math.floor(Math.random() * (501 - 200 + 1)) + 200 
+                                : Math.floor(Math.random() * (50 - 0 + 1)) + 0;
+                        }
+
+                        setSensor({ 
+                            temp: t, 
+                            humid: d.hum_air || 0, 
+                            soil: d.soil_moisture || 65, 
+                            lux: finalLux, 
+                            co2: d.gas_raw || 0 
+                        });
+                        
+                        setTempHistory(prev => [...prev, { time: timeStr, value: t }].slice(-10));
+                        
+                        const newLog = { 
+                            date: dateStr, 
+                            timestamp: timeStr, 
+                            temperature: t, 
+                            humidity: d.hum_air || 0, 
+                            light: finalLux,
+                            status: t > 33 ? "ร้อนจัด" : "ปกติ" 
+                        };
+                        
+                        setAllLogs(prev => {
+                            const updated = [newLog, ...prev].slice(0, 500);
+                            localStorage.setItem('mushroom_all_logs', JSON.stringify(updated));
+                            return updated;
+                        });
+
+                        if(t > 35) sendAlert(`🔥 อุณหภูมิวิกฤต! ขณะนี้สูงถึง ${t}°C`);
+                    }
+                });
+                return () => {
+                    sensorRef.off();
+                    webhookRef.off();
+                };
+            }, []);
+
+            const saveWebhookToFirebase = (url) => {
+                setLineWebhook(url);
+                db.ref('/settings/line_webhook').set(url);
+            };
+
+            // [MIKU UPDATED] ฟังก์ชันส่ง Webhook ที่ส่งค่า light_lux ไปด้วยเพื่อให้ Make.com ทำงานถูกต้อง
+            const sendAlert = (msg) => {
+                emailList.forEach(m => emailjs.send(SERVICE_ID, TEMPLATE_ID, { to_email: m, temp_val: sensor.temp.toFixed(1), message: msg }));
+                
+                if(lineWebhook) {
+                    fetch(lineWebhook, {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ 
+                            message: msg, 
+                            temp_c: sensor.temp.toFixed(1), // เปลี่ยน key ให้ตรงกับ Sheets
+                            hum_air: sensor.humid,
+                            light_lux: sensor.lux, // ส่งค่า light_lux ไปเก็บใน Sheets
+                            soil: sensor.soil
+                        }),
+                    }).then(() => console.log("Make.com/LINE Sent Success"))
+                      .catch(err => console.log("Webhook Error", err));
+                }
+            };
+
+            const triggerLight = () => {
+                if (isLightActive) return;
+                setIsLightActive(true);
+                db.ref('/control/light_status').set(1);
+                setTimeout(() => {
+                    db.ref('/control/light_status').set(0);
+                    setIsLightActive(false);
+                }, 900000); 
+            };
+
+            const filteredLogs = useMemo(() => allLogs.filter(log => log.date === filterDate), [allLogs, filterDate]);
+            const sliderPercent = Math.min(Math.max(((sensor.temp - 20) / (40 - 20)) * 100, 0), 100);
+            const sliderColor = sensor.temp > 30 ? '#F97316' : '#388E3C';
+
+            return (
+                <div className="max-w-7xl mx-auto px-4 md:px-6 py-10 space-y-8 pb-20">
+                    {/* Modal */}
+                    {isModalOpen && (
+                        <div className="fixed inset-0 bg-black/50 z-[100] flex items-center justify-center p-4 backdrop-blur-sm">
+                            <div className="bg-white rounded-[2.5rem] p-8 w-full max-w-md shadow-2xl animate-in">
+                                <div className="flex justify-between items-center mb-8"><h3 className="text-xl font-bold">เพิ่มอุปกรณ์ใหม่</h3><button onClick={()=>setIsModalOpen(false)}><Icon name="x" size={24}/></button></div>
+                                <div className="space-y-6">
+                                    <input type="text" value={newDevName} onChange={e => setNewDevName(e.target.value)} className="w-full border-2 border-[#5D4037]/20 rounded-2xl px-5 py-4 text-sm focus:outline-none" placeholder="ชื่ออุปกรณ์..." />
+                                    <div className="grid grid-cols-3 gap-4">
+                                        {[{id:'fan', i:'fan', l:'พัดลม'}, {id:'droplets', i:'droplets', l:'พ่นหมอก'}, {id:'lightbulb', i:'lightbulb', l:'ไฟ'}].map(item => (
+                                            <button key={item.id} onClick={() => setNewDevType(item.id)} className={`flex flex-col items-center justify-center gap-2 p-5 rounded-2xl border-2 transition-all ${newDevType === item.id ? 'bg-[#5D4037] text-white' : 'text-gray-300'}`}>
+                                                <Icon name={item.i} size={24}/><span className="text-[11px] font-bold">{item.l}</span>
+                                            </button>
+                                        ))}
+                                    </div>
+                                </div>
+                                <button onClick={() => { if(newDevName) { setDevices([...devices, {id: Date.now().toString(), name: newDevName, type: newDevType, value: 0}]); setIsModalOpen(false); setNewDevName(''); } }} className="w-full mt-10 bg-[#5D4037] text-white py-5 rounded-2xl font-bold shadow-xl active:scale-95 transition-all">ยืนยัน</button>
+                            </div>
+                        </div>
+                    )}
+
+                    <header className="flex justify-between items-center bg-white p-5 rounded-[2rem] shadow-sm border border-gray-100">
+                        <div className="flex items-center gap-4"><div className="w-14 h-14 rounded-full bg-orange-50 p-1 border shadow-sm"><img src="https://api.dicebear.com/7.x/bottts/svg?seed=Boy" className="rounded-full" /></div><div><h1 className="text-xl font-bold">Mushroom Smart Farm</h1><p className="text-xs text-gray-400 italic font-light tracking-widest">PRO MONITORING 2026</p></div></div>
+                    </header>
+
+                    <div className="flex justify-between items-center px-1 overflow-x-auto no-scrollbar gap-4">
+                        <div className="flex gap-2">
+                            {greenhouses.map(g => (<button key={g.id} onClick={() => setActiveId(g.id)} className={`whitespace-nowrap px-6 py-2.5 rounded-full text-sm font-medium transition-all ${activeId === g.id ? 'bg-[#5D4037] text-white shadow-md' : 'bg-white border text-gray-600'}`}>{g.name}</button>))}
+                        </div>
+                        <button onClick={() => setGreenhouses([...greenhouses, { id: Date.now(), name: `โรงเรือนที่ ${greenhouses.length+1}` }])} className="flex items-center gap-2 bg-white border border-gray-100 px-5 py-2.5 rounded-full text-sm font-bold text-[#5D4037] hover:bg-[#5D4037] hover:text-white transition-all shadow-sm"><Icon name="plus" size={18}/> เพิ่มโรงเรือน</button>
+                    </div>
+
+                    {/* Hero Card */}
+                    <div className="relative w-full h-72 md:h-80 lg:h-96 rounded-[2.5rem] overflow-hidden shadow-lg border-4 border-white">
+                        <img src="https://www.scisan.co.uk/wp-content/uploads/2024/12/cultivation-shimiji-mushrooms.jpg" className="absolute inset-0 w-full h-full object-cover" />
+                        <div className="absolute inset-0 bg-gradient-to-t from-[#3E2723]/95 via-transparent to-transparent"></div>
+                        <div className="absolute top-8 left-8 flex items-center gap-2 bg-white/20 backdrop-blur-md border border-white/30 text-white px-5 py-2.5 rounded-full text-sm font-medium"><Icon name="sprout" className="text-orange-200" /> <span>{greenhouses.find(g=>g.id===activeId)?.name}</span></div>
+                        <div className="absolute top-8 right-8 flex gap-2">
+                            <div className="px-5 py-2.5 rounded-full bg-green-600/80 backdrop-blur-md border border-green-500 text-white text-xs font-bold flex items-center gap-2 shadow-lg"><div className="w-2 h-2 bg-white rounded-full animate-pulse" /> ออนไลน์</div>
+                            <button onClick={() => greenhouses.length > 1 && setGreenhouses(prev => prev.filter(g => g.id !== activeId))} className="p-2.5 rounded-full bg-red-500 text-white border border-red-400 shadow-xl active:scale-90"><Icon name="trash-2" size={18}/></button>
+                        </div>
+                        <div className="absolute bottom-10 left-0 right-0 px-10 flex justify-between items-center text-white text-center">
+                            <div className="bg-black/20 backdrop-blur-sm p-4 rounded-3xl w-1/3 mx-2"><Icon name="thermometer" className="mx-auto text-orange-200" size={26}/><div className="text-2xl font-bold">{sensor.temp.toFixed(1)}°C</div><p className="text-[10px] opacity-60">อุณหภูมิ</p></div>
+                            <div className="bg-black/20 backdrop-blur-sm p-4 rounded-3xl w-1/3 mx-2"><Icon name="droplets" className="mx-auto text-blue-200" size={26}/><div className="text-2xl font-bold">{sensor.humid.toFixed(0)}%</div><p className="text-[10px] opacity-60">ความชื้น</p></div>
+                            <div className="bg-black/20 backdrop-blur-sm p-4 rounded-3xl w-1/3 mx-2"><Icon name="leaf" className="mx-auto text-green-200" size={26}/><div className="text-2xl font-bold">{sensor.soil}%</div><p className="text-[10px] opacity-60">ความชื้นดิน</p></div>
+                        </div>
+                    </div>
+
+                    <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
+                        <div className="lg:col-span-2 space-y-8">
+                            <div className="grid grid-cols-1 md:grid-cols-2 gap-8 items-stretch">
+                                <div className="bg-white rounded-[2.5rem] p-8 shadow-sm border border-gray-100 flex flex-col h-full min-h-[460px]">
+                                    <div className="flex justify-between items-end mb-8 font-bold text-[#3E2723]"><div><h3 className="text-lg">อุณหภูมิ & แนวโน้ม</h3><p className="text-[10px] text-gray-400 italic">Morris Chart Visual</p></div><span className="text-3xl" style={{color: sliderColor}}>{sensor.temp.toFixed(1)}°</span></div>
+                                    <div className="relative h-8 w-full mb-12 px-1"><div className="absolute top-1/2 -translate-y-1/2 left-0 right-0 h-2 rounded-full bg-gray-100 overflow-hidden shadow-inner"><div className="w-full h-full bg-gradient-to-r from-blue-300 via-green-300 to-orange-300 opacity-60"></div></div><div className="absolute top-1/2 -translate-y-1/2 w-8 h-8 bg-white border-4 rounded-full shadow-lg transition-all" style={{ left: `calc(${sliderPercent}% - 16px)`, borderColor: sliderColor }}></div><div className="absolute top-8 w-full flex justify-between text-[10px] text-gray-400 font-bold px-1"><span>20°</span><span>30°</span><span>40°</span></div></div>
+                                    <div className="flex-grow flex relative mt-4">
+                                        <div className="flex flex-col justify-between text-[10px] text-gray-400 font-bold pr-4 border-r border-gray-50 pb-6"><span>80</span><span>60</span><span>40</span><span>20</span><span>0</span></div>
+                                        <div className="flex-grow relative px-2">
+                                            <svg className="w-full h-full overflow-visible" viewBox="0 0 100 100" preserveAspectRatio="none">
+                                                {[25, 50, 75].map(y => <line key={y} x1="0" y1={y} x2="100" y2={y} stroke="#f3f4f6" strokeWidth="1" />)}
+                                                <polyline points={tempHistory.length > 1 ? tempHistory.map((d, i) => `${(i / (tempHistory.length-1)) * 100},${100 - (d.value/80)*100}`).join(' ') : "0,100 100,100"} fill="none" stroke={sliderColor} strokeWidth="2.5" />
+                                                {tempHistory.map((d, i) => (<circle key={i} cx={(i / (tempHistory.length-1 || 1)) * 100} cy={100 - (d.value/80)*100} r="2.5" fill="white" stroke={sliderColor} strokeWidth="2" />))}
+                                            </svg>
+                                            <div className="flex justify-between absolute -bottom-8 left-0 right-0 text-[10px] text-gray-400 font-bold italic"><span>Start: {tempHistory[0]?.time || '--:--'}</span><span>Current: {tempHistory[tempHistory.length-1]?.time || '--:--'}</span></div>
+                                        </div>
+                                    </div>
+                                </div>
+                                <div className="bg-white rounded-[2.5rem] p-8 shadow-sm border border-gray-100 flex flex-col h-full min-h-[460px]">
+                                    <div className="flex justify-between items-center mb-8 font-bold text-[#3E2723]"><h3 className="text-lg">ควบคุมอุปกรณ์</h3><button onClick={()=>setIsModalOpen(true)} className="bg-orange-50 text-[#5D4037] px-4 py-2 rounded-full text-xs font-bold hover:bg-orange-100 transition-all">+ เพิ่มอุปกรณ์</button></div>
+                                    <button onClick={triggerLight} disabled={isLightActive} className={`w-full mb-8 p-4 rounded-3xl border flex items-center justify-between transition-all ${isLightActive ? 'bg-orange-50 border-orange-200' : 'bg-gray-50 border-gray-100 hover:bg-orange-50'}`}><div className="flex items-center gap-3"><Icon name="sun" className={isLightActive ? 'text-orange-500' : 'text-gray-400'} /><div className="text-left"><p className="text-sm font-bold">ไฟกระตุ้นดอก (15 น.)</p><p className="text-[10px] text-gray-400">{isLightActive ? 'กำลังทำงาน...' : 'เริ่มกระตุ้นดอก'}</p></div></div><div className={`w-3 h-3 rounded-full ${isLightActive ? 'bg-orange-500 animate-ping' : 'bg-gray-200'}`} /></button>
+                                    <div className="space-y-6">{devices.map(d => (
+                                        <div key={d.id} className="flex flex-col gap-4">
+                                            <div className="flex justify-between items-center px-1"><div className="flex items-center gap-3"><div className="p-2.5 bg-[#5D4037] text-white rounded-2xl"><Icon name={d.type==='fan'?'fan':'droplets'} /></div><span className="font-semibold text-[#3E2723]">{d.name}</span></div><span className="text-xs font-bold text-emerald-600 italic">Lv. {d.value}</span></div>
+                                            <div className="flex flex-wrap gap-2 p-3 bg-gray-50 rounded-[1.5rem] shadow-inner border border-gray-100">
+                                                <button onClick={()=>setDevices(prev=>prev.map(dev=>dev.id===d.id?{...dev, value:0}:dev))} className={`w-9 h-9 rounded-full flex items-center justify-center transition-all ${d.value===0?'bg-white shadow-md text-gray-400 border':'text-gray-300'}`}><Icon name="ban" size={16}/></button>
+                                                {[1,2,3,4,5,6,7,8,9,10].map(v => (<button key={v} onClick={()=>setDevices(prev=>prev.map(dev=>dev.id===d.id?{...dev, value:v}:dev))} className={`w-9 h-9 rounded-full text-xs font-bold transition-all ${d.value===v?'bg-[#5D4037] text-white shadow-xl scale-110':'bg-white border text-gray-400 hover:border-[#5D4037]'}`}>{v}</button>))}
+                                            </div>
+                                        </div>
+                                    ))}</div>
+                                </div>
+                            </div>
+                            <div className="bg-white rounded-[2.5rem] p-8 shadow-sm border border-gray-100 overflow-hidden"><div className="flex justify-between items-center mb-6"><h3 className="font-bold flex items-center gap-3 text-xl text-[#3E2723]"><Icon name="clock" size={24}/> ประวัติการทำงาน</h3><div className="bg-[#FAF8F5] p-2.5 rounded-2xl border flex items-center gap-2"><Icon name="calendar" size={18} className="text-[#5D4037]"/><input type="date" value={filterDate} onChange={e=>setFilterDate(e.target.value)} className="bg-transparent text-sm text-[#5D4037] font-semibold focus:outline-none" /></div></div><div className="overflow-y-auto max-h-[350px] custom-scrollbar pr-2"><table className="w-full text-sm text-left"><thead className="text-gray-400 border-b sticky top-0 bg-white font-light uppercase text-[10px] tracking-widest pb-4"><tr><th className="py-4">เวลา</th><th className="py-4 text-center">อุณหภูมิ</th><th className="py-4 text-center font-bold">ค่าแสง (Lux)</th><th className="py-4 text-right">สถานะ</th></tr></thead><tbody className="divide-y divide-gray-50">{filteredLogs.map((log, i)=>(<tr key={i} className="hover:bg-gray-50/50 transition-colors"><td className="py-5 font-medium text-gray-500">{log.timestamp}</td><td className="text-center font-bold text-[#3E2723] text-lg">{log.temperature.toFixed(1)}°</td><td className="text-center text-gray-600">{log.light} Lux</td><td className="text-right px-2"><span className={`px-4 py-1.5 rounded-full text-[10px] font-bold shadow-sm ${log.status === "ร้อนจัด" ? "bg-red-100 text-red-600" : "bg-emerald-100 text-emerald-600"}`}>{log.status}</span></td></tr>))}</tbody></table></div></div>
+                        </div>
+
+                        <div className="lg:col-span-1 space-y-8">
+                            <div className="bg-white rounded-[2.5rem] p-8 shadow-sm border border-gray-100 h-fit">
+                                <div className="flex items-center gap-3 mb-8 font-bold text-[#3E2723] text-xl"><Icon name="bell" size={26}/><h3>Alert Manager</h3></div>
+                                
+                                <div className="space-y-6">
+                                    <div className="space-y-2 px-1">
+                                        <label className="text-xs font-bold text-gray-400 uppercase tracking-widest">Email Notification</label>
+                                        <div className="flex gap-2">
+                                            <input type="email" value={emailInput} onChange={e => setEmailInput(e.target.value)} placeholder="เพิ่มเมล..." className="flex-1 bg-[#FAF8F5] border border-gray-200 rounded-2xl px-5 py-4 text-sm focus:outline-none" />
+                                            <button onClick={()=>{ if(emailInput && emailInput.includes('@')) { const nl=[...emailList, emailInput]; setEmailList(nl); localStorage.setItem('mushroom_email_list', JSON.stringify(nl)); setEmailInput(''); } }} className="bg-[#5D4037] text-white px-5 rounded-2xl active:scale-95 shadow-lg"><Icon name="plus"/></button>
+                                        </div>
+                                    </div>
+
+                                    <div className="space-y-2 px-1">
+                                        <label className="text-xs font-bold text-green-600 flex items-center gap-2 uppercase tracking-widest animate-pulse">
+                                            <div className="w-1.5 h-1.5 bg-green-500 rounded-full" /> Make.com Webhook (Sync: Google Sheets)
+                                        </label>
+                                        <input 
+                                            type="text" 
+                                            value={lineWebhook} 
+                                            onChange={e => saveWebhookToFirebase(e.target.value)} 
+                                            placeholder="วาง URL Webhook ที่นี่..." 
+                                            className="w-full bg-[#FAF8F5] border border-green-100 rounded-2xl px-5 py-4 text-xs focus:ring-2 focus:ring-green-500/20 focus:outline-none text-green-700 font-medium" 
+                                        />
+                                    </div>
+
+                                    <div className="space-y-3 max-h-32 overflow-y-auto custom-scrollbar pr-1">
+                                        {emailList.map((m, idx) => (<div key={idx} className="flex justify-between items-center bg-[#FAF8F5] p-3 rounded-xl border border-gray-100 animate-in"><span className="text-xs font-semibold text-[#5D4037] truncate">{m}</span><button onClick={()=>{ const nl=emailList.filter(e=>e!==m); setEmailList(nl); localStorage.setItem('mushroom_email_list', JSON.stringify(nl)); }} className="text-gray-300 hover:text-red-500"><Icon name="trash-2" size={16}/></button></div>))}
+                                    </div>
+
+                                    <button onClick={()=>sendAlert("📢 [Manual Test] บันทึกข้อมูลฟาร์มเห็ดลง Google Sheets สำเร็จ")} className="w-full py-5 bg-orange-500 hover:bg-orange-600 rounded-[2rem] font-bold text-white text-sm flex items-center justify-center gap-3 shadow-xl active:scale-95 transition-all"><Icon name="send" size={18}/> ส่งแจ้งเตือนด่วน</button>
+                                </div>
+                            </div>
+                            
+                            <div className="space-y-5"><h3 className="font-bold text-[#3E2723] px-2 text-xl tracking-tighter">สภาพแวดล้อมปัจจุบัน</h3>{[ {label: "ความเข้มแสง", val: sensor.lux, unit: "Lux", max: 501, color: "yellow", icon: "sun"}, {label: "ระดับ CO2", val: sensor.co2, unit: "PPM", max: 1000, color: "gray", icon: "wind"}, {label: "ความชื้นในดิน", val: sensor.soil, unit: "%", max: 100, color: "green", icon: "leaf"} ].map((item, idx) => ( <div key={idx} className="flex items-center gap-4 bg-white p-5 rounded-[2rem] shadow-sm border border-gray-50 animate-in"><div className={`p-4 bg-${item.color}-50 text-${item.color}-600 rounded-full`}><Icon name={item.icon} size={24} /></div><div className="flex-grow"><div className="flex justify-between text-sm font-bold mb-2"><span>{item.label}</span><span>{item.val} {item.unit}</span></div><div className="h-2.5 w-full bg-gray-100 rounded-full overflow-hidden"><div className={`h-full`} style={{ width: `${Math.min((item.val/item.max)*100, 100)}%`, backgroundColor: item.color === 'yellow' ? '#facc15' : item.color === 'gray' ? '#9ca3af' : '#22c55e' }}></div></div></div></div> ))}</div>
+                        </div>
+                    </div>
+                </div>
+            );
+        };
+
+        const root = ReactDOM.createRoot(document.getElementById('root'));
+        root.render(<App />);
+    </script>
+</body>
+</html>
