@@ -1,0 +1,34 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Mushroom Farm</title>
+    <script src="https://www.gstatic.com/firebasejs/8.10.0/firebase-app.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/8.10.0/firebase-database.js"></script>
+    <style>
+        body { background: #fff5f7; font-family: sans-serif; text-align: center; color: #ff69b4; padding: 20px; }
+        .card { background: white; border-radius: 30px; padding: 30px; margin: 20px auto; max-width: 300px; border: 3px solid #ffb6c1; box-shadow: 0 10px 20px #ffd1dc; }
+        .value { font-size: 4rem; font-weight: bold; color: #ff1493; }
+    </style>
+</head>
+<body>
+    <h1>🌸 ฟาร์มเห็ดออนไลน์ 🌸</h1>
+    <div class="card"> อุณหภูมิ <div class="value" id="t">--</div> °C </div>
+    <div class="card"> ความชื้น <div class="value" id="h">--</div> % </div>
+
+    <script>
+        const config = {
+            apiKey: "AIzaSyDdVSt5XQ1wJWWlgzSGX1P0cxMYuxw33M",
+            databaseURL: "https://mushroom-smart-farm-default-rtdb.asia-southeast1.firebasedatabase.app"
+        };
+        firebase.initializeApp(config);
+        firebase.database().ref('sensor').on('value', (s) => {
+            const d = s.val();
+            if(d) {
+                document.getElementById('t').innerText = d.temp;
+                document.getElementById('h').innerText = d.humi;
+            }
+        });
+    </script>
+</body>
+</html>
