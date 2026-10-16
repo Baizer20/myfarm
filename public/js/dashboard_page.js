@@ -1,4 +1,4 @@
-// ดึงฟังก์ชันที่จำเป็นจาก React object
+// ดึงฟังก์ชันที่จำเป็นจาก React object ตัวสากล
 const { useState, useEffect, useRef, useMemo } = React;
 
 const App = () => {
@@ -10,7 +10,7 @@ const App = () => {
   const [loading, setLoading] = useState(true);
   const [currentImg, setCurrentImg] = useState(0);
   const [mainSensor, setMainSensor] = useState({ temp: 31.2, humid: 85, soil: 65 });
-  const [activeTab, setActiveTab] = useState('dashboard'); // 'dashboard' หรือ 'controls'
+  const [activeTab, setActiveTab] = useState('dashboard'); 
 
   const chartRef = useRef(null);
   const chartInstance = useRef(null);
@@ -27,7 +27,6 @@ const App = () => {
     { id: 'light_status', label: 'แสงกระตุ้นดอก', icon: 'sun', color: 'text-yellow-600', bg: 'bg-yellow-600', glow: 'shadow-yellow-500/20' }
   ];
 
-  
   const sigmaStats = useMemo(() => {
     const target = 31.5;
     return {
@@ -41,10 +40,17 @@ const App = () => {
     };
   }, []);
 
-  // ใช้ state เก็บประวัติข้อมูลเพื่อให้กราฟขยับทั้งเส้น
   const [tempHistory, setTempHistory] = useState([31.2, 31.5, 31.3, 31.6, 31.4, 31.2, 31.2]);
 
-  // --- 2. AUTHENTICATION ---
+  // --- 2. AUTOMATIC IMAGE SLIDER ---
+  useEffect(() => {
+    const timer = setInterval(() => {
+      setCurrentImg((prev) => (prev + 1) % galleryImages.length);
+    }, 5000);
+    return () => clearInterval(timer);
+  }, []);
+
+  // --- 3. AUTHENTICATION ---
   useEffect(() => {
     const authObj = window.auth;
     if (!authObj) {
@@ -64,7 +70,7 @@ const App = () => {
     return () => unsubscribe();
   }, []);
 
-  // --- 3. DATABASE SYNC ---
+  // --- 4. DATABASE SYNC ---
   useEffect(() => {
     if (!user || !window.db) return;
 
@@ -89,7 +95,6 @@ const App = () => {
           soil: d.soil_moisture || 0
         });
         
-        // อัปเดตประวัติข้อมูล: ขยับข้อมูลเดิมไปทางซ้าย และเพิ่มค่าใหม่ทางขวา
         setTempHistory(prev => {
           const updated = [...prev.slice(1), newTemp];
           return updated;
@@ -109,93 +114,99 @@ const App = () => {
     };
   }, [user, selectedId]);
 
-  // --- 4. CHART & ICONS (แก้ไข: ขยับทั้งเส้น) ---
+  // --- 5. CHART & ICONS ---
   useEffect(() => {
     if (window.lucide) window.lucide.createIcons();
 
+    if (chartInstance.current) {
+      chartInstance.current.destroy();
+      chartInstance.current = null;
+    }
+
     if (activeTab === 'dashboard' && chartRef.current && houses.length > 0) {
+      if (typeof Chart === 'undefined') return;
+
       const ctx = chartRef.current.getContext('2d');
       const targetVal = parseFloat(sigmaStats.target);
       const maxVal = parseFloat(sigmaStats.max);
       const minVal = parseFloat(sigmaStats.min);
 
-      if (chartInstance.current) {
-        // อัปเดตข้อมูลทั้งชุดจาก tempHistory
-        chartInstance.current.data.datasets[0].data = tempHistory;
-        chartInstance.current.update(); // ใช้ animation มาตรฐานเพื่อให้เห็นการเลื่อนของเส้น
-      } else {
-        if (typeof Chart === 'undefined') return;
-
-        chartInstance.current = new Chart(ctx, {
-          type: 'line',
-          data: {
-            labels: ['T-6', 'T-5', 'T-4', 'T-3', 'T-2', 'T-1', 'Now'],
-            datasets: [
-              {
-                label: 'Live Data',
-                data: tempHistory,
-                borderColor: '#1B2E24',
-                borderWidth: 3,
-                pointRadius: 4,
-                pointBackgroundColor: '#fff',
-                fill: false,
-                tension: 0.4, // เพิ่มความโค้งมนให้เส้นดูพริ้วขึ้น
-                zIndex: 10
-              },
-              {
-                label: 'Target',
-                data: Array(7).fill(targetVal),
-                borderColor: '#4ade80',
-                borderWidth: 2,
-                pointRadius: 0,
-                fill: false,
-                borderDash: [5, 5]
-              },
-              {
-                label: 'Upper Limit',
-                data: Array(7).fill(maxVal),
-                borderColor: '#f87171',
-                borderWidth: 2,
-                pointRadius: 0,
-                fill: false
-              },
-              {
-                label: 'Lower Limit',
-                data: Array(7).fill(minVal),
-                borderColor: '#f87171',
-                borderWidth: 2,
-                pointRadius: 0,
-                fill: false
-              }
-            ]
-          },
-          options: {
-            responsive: true,
-            maintainAspectRatio: false,
-            animation: {
-              duration: 800, // ปรับความเร็วการเลื่อนของเส้น
-              easing: 'easeInOutQuart'
+      chartInstance.current = new Chart(ctx, {
+        type: 'line',
+        data: {
+          labels: ['T-6', 'T-5', 'T-4', 'T-3', 'T-2', 'T-1', 'Now'],
+          datasets: [
+            {
+              label: 'Live Data',
+              data: tempHistory,
+              borderColor: '#1B2E24',
+              borderWidth: 3,
+              pointRadius: 4,
+              pointBackgroundColor: '#fff',
+              fill: false,
+              tension: 0.4, 
+              zIndex: 10
             },
-            plugins: { legend: { display: false } },
-            scales: {
-              y: {
-                min: 29.5,
-                max: 33.5,
-                ticks: { stepSize: 0.5, color: '#9ca3af', font: { family: 'Kanit' } },
-                grid: { color: 'rgba(0,0,0,0.05)' }
-              },
-              x: {
-                ticks: { color: '#9ca3af', font: { family: 'Kanit' } },
-                grid: { display: false }
-              }
+            {
+              label: 'Target',
+              data: Array(7).fill(targetVal),
+              borderColor: '#4ade80',
+              borderWidth: 2,
+              pointRadius: 0,
+              fill: false,
+              borderDash: [5, 5]
+            },
+            {
+              label: 'Upper Limit',
+              data: Array(7).fill(maxVal),
+              borderColor: '#f87171',
+              borderWidth: 2,
+              pointRadius: 0,
+              fill: false
+            },
+            {
+              label: 'Lower Limit',
+              data: Array(7).fill(minVal),
+              borderColor: '#f87171',
+              borderWidth: 2,
+              pointRadius: 0,
+              fill: false
+            }
+          ]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          animation: {
+            duration: 400, 
+            easing: 'easeOutQuart'
+          },
+          plugins: { legend: { display: false } },
+          scales: {
+            y: {
+              min: 29.5,
+              max: 33.5,
+              ticks: { stepSize: 0.5, color: '#9ca3af', font: { family: 'Kanit' } },
+              grid: { color: 'rgba(0,0,0,0.05)' }
+            },
+            x: {
+              ticks: { color: '#9ca3af', font: { family: 'Kanit' } },
+              grid: { display: false }
             }
           }
-        });
-      }
+        }
+      });
     }
-  }, [houses, tempHistory, activeTab, sigmaStats]);
 
-  // --- 5. ACTIONS ---
+    return () => {
+      if (chartInstance.current) {
+        chartInstance.current.destroy();
+        chartInstance.current = null;
+      }
+    };
+  }, [houses, tempHistory, activeTab, sigmaStats]); 
+
+  // --- 6. ACTIONS ---
   const handleMasterControl = (val) => {
     window.db.ref('/control').update({ fan_status: val, water_pump: val, light_status: val });
   };
@@ -281,8 +292,8 @@ const App = () => {
 
       <main className="max-w-6xl mx-auto px-6 py-6">
         {activeTab === 'dashboard' && (
-          <div className="space-y-10 animate-in fade-in">
-            <div className="relative group overflow-hidden rounded-[3rem] bg-gray-200 shadow-2xl aspect-video md:h-[450px] border-4 border-white/30">
+          <div className="space-y-10 fade-in">
+            <div className="relative group overflow-hidden rounded-[3rem] bg-gray-200 shadow-2xl aspect-[21/9] sm:aspect-video border-4 border-white/30">
               <img src={galleryImages[currentImg]} className="w-full h-full object-cover transition-transform duration-1000 group-hover:scale-110" alt="Farm" />
               <div className="absolute inset-0 bg-gradient-to-t from-[#1B2E24]/90 via-[#1B2E24]/10 to-transparent"></div>
               <div className="absolute bottom-6 left-6 right-6 grid grid-cols-3 gap-4">
@@ -300,7 +311,6 @@ const App = () => {
               </div>
             </div>
 
-            {/* หน้าจอเเสดงอุณหภูมิ ปัจจุบัน */}
             <section className="bg-white/80 backdrop-blur-md rounded-[3.5rem] p-8 md:p-12 shadow-2xl border border-white/50 flex flex-col">
               <div className="flex justify-between items-center mb-8">
                 <div>
@@ -316,7 +326,7 @@ const App = () => {
                 {activeHouse.status === 'online' ? <canvas ref={chartRef}></canvas> : (
                    <div className="absolute inset-0 flex flex-col items-center justify-center text-gray-400 gap-4 opacity-20">
                      <i data-lucide="activity" className="w-20 h-20"></i>
-                     <p className="font-black uppercase tracking-widest">Waiting for data...</p>
+                     <p className="font-black uppercase โtracking-widest">Waiting for data...</p>
                    </div>
                 )}
               </div>
@@ -342,7 +352,7 @@ const App = () => {
         )}
 
         {activeTab === 'controls' && (
-          <div className="space-y-6 animate-in fade-in">
+          <div className="space-y-6 fade-in">
             <div className="bg-[#344E41] rounded-[3rem] p-8 md:p-10 shadow-2xl border border-white/20 relative overflow-hidden group">
               <i data-lucide="zap" className="absolute -right-6 -bottom-6 w-48 h-48 text-white opacity-5 group-hover:scale-110 transition-transform"></i>
               <div className="relative z-10 space-y-8">
@@ -428,17 +438,9 @@ const App = () => {
   );
 };
 
-// สั่ง Render เข้ากับ id="dashboard-root" โดยรอให้ DOM พร้อมก่อน
-const mountApp = () => {
-  const rootElement = document.getElementById('dashboard-root');
-  if (rootElement) {
-    const root = ReactDOM.createRoot(rootElement);
-    root.render(<App />);
-  }
-};
-
-if (document.readyState === 'loading') {
-  document.addEventListener('DOMContentLoaded', mountApp);
-} else {
-  mountApp();
+// 🟢 สั่ง Render เข้า Root ตัวแปรเดียวแบบตรงไปตรงมา ป้องกันปัญหา Runtime คอมไพล์ทับซ้อน
+const rootElement = document.getElementById('dashboard-root');
+if (rootElement) {
+  const root = ReactDOM.createRoot(rootElement);
+  root.render(<App />);
 }

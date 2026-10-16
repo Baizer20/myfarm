@@ -1,4 +1,4 @@
-const { useState, useEffect } = React;
+const { useState, useEffect, useCallback } = React;
 
 // --- 1. CONFIG (Firebase) ---
 const firebaseConfig = {
@@ -19,21 +19,39 @@ const Icon = ({ name, size = 20, className = "" }) => {
     return <i data-lucide={name} style={{ width: size, height: size }} className={className}></i>;
 };
 
+// 🟢 อัปเดตชุดแผงควบคุมสี่ขาว 4 ปุ่ม และคุมสีด้วย !text ให้ตรงกันทุกไฟล์
 const SharedNavbar = ({ activePage }) => (
-    <div className="fixed bottom-6 left-6 right-6 bg-white/70 backdrop-blur-2xl border border-white/20 rounded-[2.5rem] px-10 py-5 z-[200] flex justify-between items-center shadow-2xl">
-        <button onClick={() => window.location.href = 'dashboard.html'} className={`flex flex-col items-center gap-1 transition-all ${activePage === 'home' ? 'text-[#5D4037] scale-110' : 'text-gray-300'}`}>
-            <Icon name="layout-grid" size={24} />
-            <span className="text-[10px] font-bold uppercase tracking-widest">หน้าหลัก</span>
-        </button>
-        <button onClick={() => window.location.href = 'analytics.html'} className={`flex flex-col items-center gap-1 transition-all ${activePage === 'analytics' ? 'text-[#5D4037] scale-110' : 'text-gray-300'}`}>
-            <Icon name="bar-chart-3" size={24} />
-            <span className="text-[10px] font-bold uppercase tracking-widest">วิเคราะห์</span>
-        </button>
-        <button onClick={() => window.location.href = 'notifications.html'} className={`flex flex-col items-center gap-1 transition-all ${activePage === 'alert' ? 'text-[#5D4037] scale-110' : 'text-gray-300'}`}>
-            <Icon name="bell" size={24} />
-            <span className="text-[10px] font-bold uppercase tracking-widest">แจ้งเตือน</span>
-        </button>
-    </div>
+    <nav className="fixed bottom-8 left-1/2 -translate-x-1/2 w-[92%] max-w-lg bg-white/80 backdrop-blur-2xl rounded-[2.5rem] px-8 py-5 z-[500] flex justify-between items-center shadow-2xl border border-white/50">
+    
+    <button onClick={() => window.location.href='dashboard.html'} className="flex flex-col items-center gap-1 text-gray-400 hover:text-[#344E41] transition-all font-bold">
+        <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="w-5 h-5"><rect width="7" height="9" x="3" y="3" rx="1"></rect><rect width="7" height="5" x="14" y="3" rx="1"></rect><rect width="7" height="9" x="14" y="12" rx="1"></rect><rect width="7" height="5" x="3" y="16" rx="1"></rect></svg>
+        <span className="text-[8px] uppercase tracking-widest">หน้าหลัก</span>
+    </button>
+
+    <div className="w-[1px] h-6 bg-gray-200/50"></div>
+
+    <button onClick={() => window.location.href='dashboard.html'} className="flex flex-col items-center gap-1 text-gray-400 hover:text-[#344E41] transition-all font-bold">
+        <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="w-5 h-5"><path d="M14 17H5"></path><path d="M19 7h-9"></path><circle cx="17" cy="17" r="3"></circle><circle cx="7" cy="7" r="3"></circle></svg>
+        <span className="text-[8px] uppercase tracking-widest">ควบคุม</span>
+    </button>
+
+    <div className="w-[1px] h-6 bg-gray-200/50"></div>
+
+    <button onClick={() => window.location.href='analytics.html'} className="flex flex-col items-center gap-1 text-gray-400 hover:text-[#344E41] transition-all font-bold">
+        <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="w-5 h-5"><path d="M3 3v16a2 2 0 0 0 2 2h16"></path><path d="M7 16h8"></path><path d="M7 11h12"></path><path d="M7 6h3"></path></svg>
+        <span className="text-[8px] uppercase tracking-widest">วิเคราะห์</span>
+    </button>
+
+    <div className="w-[1px] h-6 bg-gray-200/50"></div>
+
+    <button className="flex flex-col items-center gap-1 text-[#344E41] scale-110 font-black relative">
+        <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="w-5 h-5"><path d="M10.268 21a2 2 0 0 0 3.464 0"></path><path d="M22 8c0-2.3-.8-4.3-2-6"></path><path d="M3.262 15.326A1 1 0 0 0 4 17h16a1 1 0 0 0 .74-1.673C19.41 13.956 18 12.499 18 8A6 6 0 0 0 6 8c0 4.499-1.411 5.956-2.738 7.326"></path><path d="M4 2C2.8 3.7 2 5.7 2 8"></path></svg>
+        <div className="absolute top-0 right-1 w-2 h-2 bg-red-500 rounded-full border-2 border-white"></div>
+        <span className="text-[8px] uppercase tracking-widest">แจ้งเตือน</span>
+    </button>
+
+</nav>
+
 );
 
 const NotificationPage = () => {
@@ -45,6 +63,7 @@ const NotificationPage = () => {
     const [broadcastMsg, setBroadcastMsg] = useState('');
     const [isSaving, setIsSaving] = useState(false);
     const [isSending, setIsSending] = useState(false);
+    const [hasLoadedSettings, setHasLoadedSettings] = useState(false);
     
     const groupMembers = [
         { name: "Miku AI", role: "AI Assistant", status: "Online" },
@@ -53,31 +72,74 @@ const NotificationPage = () => {
     ];
 
     useEffect(() => {
+        try {
+            const savedSettings = localStorage.getItem('farm_notification_settings');
+            if (savedSettings) {
+                const parsed = JSON.parse(savedSettings);
+                setConfig({
+                    line_token: parsed.channel_access_token || parsed.line_token || '',
+                    email_receiver: parsed.email_receiver || '',
+                    is_active: parsed.is_active !== undefined ? parsed.is_active : true
+                });
+            }
+        } catch (err) {
+            console.warn('Failed to load saved notification settings:', err);
+        }
+
         const configRef = db.ref('/settings/notifications');
         configRef.on('value', snap => {
             const data = snap.val();
             if (data) {
                 setConfig({
-                    line_token: data.channel_access_token || '',
+                    line_token: data.channel_access_token || data.line_token || '',
                     email_receiver: data.email_receiver || '',
                     is_active: data.is_active !== undefined ? data.is_active : true
                 });
             }
+            setHasLoadedSettings(true);
         });
         return () => configRef.off();
     }, []);
 
+    useEffect(() => {
+        if (!hasLoadedSettings) return;
+        const timer = setTimeout(() => {
+            const payload = {
+                channel_access_token: config.line_token.trim(),
+                email_receiver: config.email_receiver.split(',').map(email => email.trim()).filter(e => e).join(', '),
+                is_active: config.is_active,
+                updated_at: firebase.database.ServerValue.TIMESTAMP
+            };
+
+            try {
+                localStorage.setItem('farm_notification_settings', JSON.stringify(payload));
+            } catch (err) {
+                console.warn('Failed to save notification settings locally:', err);
+            }
+
+            db.ref('/settings/notifications').update(payload).catch(() => {});
+        }, 400);
+
+        return () => clearTimeout(timer);
+    }, [hasLoadedSettings, config.line_token, config.email_receiver, config.is_active]);
+
     const saveSettings = () => {
         setIsSaving(true);
-        // ทำความสะอาดข้อมูลอีเมล (ลบช่องว่าง)
         const formattedEmails = config.email_receiver.split(',').map(email => email.trim()).filter(e => e).join(', ');
-        
-        db.ref('/settings/notifications').update({ 
+        const payload = { 
             channel_access_token: config.line_token.trim(),
             email_receiver: formattedEmails,
             is_active: config.is_active,
             updated_at: firebase.database.ServerValue.TIMESTAMP 
-        }).then(() => {
+        };
+
+        try {
+            localStorage.setItem('farm_notification_settings', JSON.stringify(payload));
+        } catch (err) {
+            console.warn('Failed to save notification settings locally:', err);
+        }
+        
+        db.ref('/settings/notifications').update(payload).then(() => {
             alert("✅ บันทึกการตั้งค่าระบบเรียบร้อย!");
             setIsSaving(false);
         }).catch(err => {
@@ -86,20 +148,34 @@ const NotificationPage = () => {
         });
     };
 
+    const showBrowserNotification = async (message) => {
+        if (!('Notification' in window)) return;
+        if (Notification.permission === 'granted') {
+            new Notification('แจ้งเตือนฟาร์ม', { body: message, icon: 'https://mushroom-smart-farm.web.app/favicon.ico' });
+            return;
+        }
+        if (Notification.permission !== 'denied') {
+            const permission = await Notification.requestPermission();
+            if (permission === 'granted') {
+                new Notification('แจ้งเตือนฟาร์ม', { body: message, icon: 'https://mushroom-smart-farm.web.app/favicon.ico' });
+            }
+        }
+    };
+
     const sendBroadcast = () => {
         if (!broadcastMsg.trim()) return alert("กรุณาพิมพ์ข้อความก่อนส่ง!");
         if (!config.line_token) return alert("กรุณาตั้งค่า LINE Token ก่อน!");
 
         setIsSending(true);
         
-        // ส่งไปยัง Firebase เพื่อให้ Backend (Node.js/Python) ดึงไปส่งต่อ
         db.ref('/messages/outbox').push({
             message: broadcastMsg,
             type: 'broadcast',
             timestamp: firebase.database.ServerValue.TIMESTAMP,
             status: 'pending',
-            target_token: config.line_token // ส่ง token ไปด้วยเพื่อให้ backend ใช้งานได้ทันที
-        }).then(() => {
+            target_token: config.line_token
+        }).then(async () => {
+            await showBrowserNotification(broadcastMsg);
             alert("🚀 ข้อความถูกส่งเข้าคิวระบบแล้ว! (รอ Bot ประมวลผล)");
             setBroadcastMsg('');
             setIsSending(false);
@@ -181,7 +257,7 @@ const NotificationPage = () => {
                     </div>
                 </div>
 
-                {/* 3. SETTINGS PANEL (เพิ่มส่วน Email รับหลายคน) */}
+                {/* 3. SETTINGS PANEL */}
                 <div className="bg-white p-8 rounded-[3rem] shadow-sm border border-white">
                     <div className="flex items-center justify-between mb-8">
                         <div className="flex items-center gap-3">

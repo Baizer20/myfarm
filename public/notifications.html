@@ -40,81 +40,161 @@
         const db = firebase.database();
 
         // --- 2. CONFIG (EmailJS) ---
-        emailjs.init("VrGgkpxPtU-TIQvrI");
+        const EMAILJS_PUBLIC_KEY = "VrGgkpxPtU-TIQvrI";
         const SERVICE_ID = "service_qysts07";
         const TEMPLATE_ID = "template_te3eg6h";
+        
+        emailjs.init(EMAILJS_PUBLIC_KEY);
+
+        // 🟢 ค่าเริ่มต้นถาวรของระบบ
+        const DEFAULT_WEBHOOK = "https://hook.us2.make.com/9x76k681tx4aufgsqicpr50dzmtdssls";
+        const DEFAULT_EMAILS = ["boywattana2546@gmail.com"];
 
         const Icon = ({ name, size = 20, className = "" }) => {
             useEffect(() => { if (window.lucide) window.lucide.createIcons(); }, []);
             return <i data-lucide={name} style={{ width: size, height: size }} className={className}></i>;
         };
 
-        const SharedNavbar = ({ activePage }) => (
-            <div className="fixed bottom-6 left-6 right-6 bg-white/80 backdrop-blur-2xl border border-white/20 rounded-[2.5rem] px-10 py-5 z-[200] flex justify-between items-center shadow-2xl">
-                <button onClick={() => window.location.href = 'dashboard.html'} className={`flex flex-col items-center gap-1 transition-all ${activePage === 'home' ? 'text-[#344E41] scale-110' : 'text-gray-300'}`}>
-                    <Icon name="layout-grid" size={24} /><span className="text-[10px] font-bold uppercase tracking-tighter">หน้าหลัก</span>
+        const SharedNavbar = () => (
+            <nav className="fixed bottom-8 left-1/2 -translate-x-1/2 w-[92%] max-w-lg bg-white/80 backdrop-blur-2xl rounded-[2.5rem] px-8 py-5 z-[500] flex justify-between items-center shadow-2xl border border-white/50">
+                <button onClick={() => window.location.href='dashboard.html'} className="flex flex-col items-center gap-1 text-gray-400 hover:text-[#344E41] transition-all font-bold">
+                    <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="w-5 h-5"><rect width="7" height="9" x="3" y="3" rx="1"></rect><rect width="7" height="5" x="14" y="3" rx="1"></rect><rect width="7" height="9" x="14" y="12" rx="1"></rect><rect width="7" height="5" x="3" y="16" rx="1"></rect></svg>
+                    <span className="text-[8px] uppercase tracking-widest">หน้าหลัก</span>
                 </button>
-                <button onClick={() => window.location.href = 'analytics.html'} className={`flex flex-col items-center gap-1 transition-all ${activePage === 'analytics' ? 'text-[#344E41] scale-110' : 'text-gray-300'}`}>
-                    <Icon name="bar-chart-3" size={24} /><span className="text-[10px] font-bold uppercase tracking-tighter">วิเคราะห์</span>
+
+                <div className="w-[1px] h-6 bg-gray-200/50"></div>
+
+                <button onClick={() => window.location.href='dashboard.html'} className="flex flex-col items-center gap-1 text-gray-400 hover:text-[#344E41] transition-all font-bold">
+                    <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="w-5 h-5"><path d="M14 17H5"></path><path d="M19 7h-9"></path><circle cx="17" cy="17" r="3"></circle><circle cx="7" cy="7" r="3"></circle></svg>
+                    <span className="text-[8px] uppercase tracking-widest">ควบคุม</span>
                 </button>
-                <button onClick={() => window.location.href = 'notifications.html'} className={`flex flex-col items-center gap-1 transition-all ${activePage === 'alert' ? 'text-[#344E41] scale-110' : 'text-gray-300'}`}>
-                    <Icon name="bell" size={24} /><span className="text-[10px] font-bold uppercase tracking-tighter">แจ้งเตือน</span>
+
+                <div className="w-[1px] h-6 bg-gray-200/50"></div>
+
+                <button onClick={() => window.location.href='analytics.html'} className="flex flex-col items-center gap-1 text-gray-400 hover:text-[#344E41] transition-all font-bold">
+                    <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="w-5 h-5"><path d="M3 3v16a2 2 0 0 0 2 2h16"></path><path d="M7 16h8"></path><path d="M7 11h12"></path><path d="M7 6h3"></path></svg>
+                    <span className="text-[8px] uppercase tracking-widest">วิเคราะห์</span>
                 </button>
-            </div>
+
+                <div className="w-[1px] h-6 bg-gray-200/50"></div>
+
+                <button className="flex flex-col items-center gap-1 text-[#344E41] scale-110 font-black relative">
+                    <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="w-5 h-5"><path d="M10.268 21a2 2 0 0 0 3.464 0"></path><path d="M22 8c0-2.3-.8-4.3-2-6"></path><path d="M3.262 15.326A1 1 0 0 0 4 17h16a1 1 0 0 0 .74-1.673C19.41 13.956 18 12.499 18 8A6 6 0 0 0 6 8c0 4.499-1.411 5.956-2.738 7.326"></path><path d="M4 2C2.8 3.7 2 5.7 2 8"></path></svg>
+                    <div className="absolute top-0 right-1 w-2 h-2 bg-red-500 rounded-full border-2 border-white"></div>
+                    <span className="text-[8px] uppercase tracking-widest">แจ้งเตือน</span>
+                </button>
+            </nav>
         );
 
         const NotificationPage = () => {
-            const [lineWebhook, setLineWebhook] = useState('');
-            const [emailList, setEmailList] = useState([]); // เก็บเป็น Array ของอีเมล
-            const [newEmail, setNewEmail] = useState(''); // เก็บค่าที่กำลังพิมพ์
+            const [lineWebhook, setLineWebhook] = useState(DEFAULT_WEBHOOK);
+            const [emailList, setEmailList] = useState(DEFAULT_EMAILS); 
+            const [newEmail, setNewEmail] = useState(''); 
             const [broadcastMsg, setBroadcastMsg] = useState('');
             const [isAction, setIsAction] = useState(false);
             const [alerts, setAlerts] = useState([]);
+            const [hasLoadedSettings, setHasLoadedSettings] = useState(false);
+
+            const showBrowserNotification = async (message) => {
+                if (!('Notification' in window)) return;
+                if (Notification.permission === 'granted') {
+                    new Notification('แจ้งเตือนฟาร์ม', { body: message, icon: 'https://mushroom-smart-farm.web.app/favicon.ico' });
+                } else if (Notification.permission !== 'denied') {
+                    const permission = await Notification.requestPermission();
+                    if (permission === 'granted') {
+                        new Notification('แจ้งเตือนฟาร์ม', { body: message, icon: 'https://mushroom-smart-farm.web.app/favicon.ico' });
+                    }
+                }
+            };
 
             const sendAlert = useCallback(async (msg, type = 'info') => {
-                const currentWebhook = lineWebhook || "https://hook.us2.make.com/9x76k681tx4aufgsqicpr50dzmtdssls";
-                const emailString = emailList.join(', ');
-                
-                const payload = { 
-                    message: msg, 
-                    emails: emailString,
-                    timestamp: new Date().toLocaleString('th-TH'),
-                    sender: "Smart Farm Admin"
-                };
+                const targetUrl = (lineWebhook && lineWebhook.trim().length > 10) 
+                    ? lineWebhook.trim() 
+                    : DEFAULT_WEBHOOK;
+                    
+                const emailTarget = emailList.length > 0 ? emailList : DEFAULT_EMAILS;
+                const emailString = emailTarget.join(', ');
+                const timestampStr = new Date().toLocaleString('th-TH');
 
                 try {
-                    await db.ref('/alerts_queue').push({ ...payload, status: 'pending' });
+                    const newAlert = { message: msg, time: Date.now(), type: type, timeStr: new Date().toLocaleTimeString('th-TH') };
+                    setAlerts(prev => [{ id: `local-${Date.now()}`, ...newAlert }, ...prev].slice(0, 10));
 
-                    fetch(currentWebhook, {
-                        method: 'POST',
-                        mode: 'no-cors',
-                        headers: { 'Content-Type': 'application/json' },
-                        body: JSON.stringify(payload)
-                    });
+                    await db.ref('/alerts_queue').push({ message: msg, emails: emailString, timestamp: timestampStr, sender: "Smart Farm Admin", status: 'pending' });
+                    await db.ref('/alerts').push({ message: msg, time: Date.now(), type: type });
 
-                    if (emailList.length > 0) {
-                        for (const mail of emailList) {
-                            emailjs.send(SERVICE_ID, TEMPLATE_ID, { to_email: mail, message: msg });
+                    if (targetUrl) {
+                        try {
+                            const formData = new URLSearchParams();
+                            formData.append("message", msg);
+                            formData.append("temp_c", "32.0");
+                            formData.append("hum_air", "80");
+                            formData.append("emails", emailString);
+                            formData.append("timestamp", timestampStr);
+
+                            await fetch(targetUrl, {
+                                method: 'POST',
+                                body: formData
+                            });
+                            console.log("🟢 [Make.com Webhook] ส่งเรียบร้อย!");
+                        } catch (webhookErr) {
+                            console.error("❌ [Make.com Error]:", webhookErr);
                         }
                     }
 
-                    await db.ref('/alerts').push({ message: msg, time: Date.now(), type: type });
+                    if (emailTarget.length > 0) {
+                        for (const mail of emailTarget) {
+                            try {
+                                const templateParams = {
+                                    to_email: mail,
+                                    email_to: mail,
+                                    reply_to: mail,
+                                    user_email: mail,
+                                    message: msg,
+                                    temp_c: "32.0",
+                                    hum_air: "80",
+                                    timestamp: timestampStr
+                                };
+                                await emailjs.send(SERVICE_ID, TEMPLATE_ID, templateParams);
+                                console.log(`🟢 [EmailJS] ส่งอีเมลหา ${mail} สำเร็จ!`);
+                            } catch (emailErr) {
+                                console.error(`❌ [EmailJS Error]:`, emailErr);
+                            }
+                        }
+                    }
+
+                    await showBrowserNotification(msg);
                     return true;
-                } catch (err) { return false; }
+                } catch (err) {
+                    console.error('sendAlert failed:', err);
+                    return false;
+                }
             }, [lineWebhook, emailList]);
 
             useEffect(() => {
+                try {
+                    const savedSettings = localStorage.getItem('farm_notification_settings');
+                    if (savedSettings) {
+                        const parsed = JSON.parse(savedSettings);
+                        if (parsed.line_webhook) setLineWebhook(parsed.line_webhook);
+                        if (parsed.email_receiver) {
+                            const savedEmails = parsed.email_receiver.split(',').map(e => e.trim()).filter(e => e);
+                            if (savedEmails.length > 0) setEmailList(savedEmails);
+                        }
+                    }
+                } catch (err) { console.warn(err); }
+
                 const settingsRef = db.ref('/settings/notifications');
                 settingsRef.on('value', snap => {
                     const data = snap.val();
                     if (data) {
                         if (data.line_webhook) setLineWebhook(data.line_webhook);
                         if (data.email_receiver) {
-                            // แปลงจาก string ใน DB กลับเป็น Array
                             const savedEmails = data.email_receiver.split(',').map(e => e.trim()).filter(e => e);
-                            setEmailList(savedEmails);
+                            if (savedEmails.length > 0) setEmailList(savedEmails);
                         }
                     }
+                    setHasLoadedSettings(true);
                 });
 
                 const alertRef = db.ref('/alerts').limitToLast(10);
@@ -130,30 +210,43 @@
                 return () => { settingsRef.off(); alertRef.off(); };
             }, []);
 
-            // เพิ่มอีเมลเข้าลิสต์
+            useEffect(() => {
+                if (!hasLoadedSettings) return;
+                const timer = setTimeout(() => {
+                    const payload = {
+                        line_webhook: (lineWebhook || DEFAULT_WEBHOOK).trim(),
+                        email_receiver: emailList.length > 0 ? emailList.join(', ') : DEFAULT_EMAILS.join(', '),
+                        updated_at: firebase.database.ServerValue.TIMESTAMP
+                    };
+                    try { localStorage.setItem('farm_notification_settings', JSON.stringify(payload)); } catch (err) {}
+                    db.ref('/settings/notifications').update(payload).catch(() => {});
+                }, 400);
+                return () => clearTimeout(timer);
+            }, [hasLoadedSettings, lineWebhook, emailList]);
+
             const addEmail = () => {
                 if (!newEmail.trim()) return;
                 if (!newEmail.includes('@')) return alert("รูปแบบอีเมลไม่ถูกต้อง");
-                if (emailList.includes(newEmail.trim())) return alert("อีเมลนี้มีอยู่แล้ว");
-                
-                setEmailList([...emailList, newEmail.trim()]);
-                setNewEmail(''); // ล้างช่องกรอก
+                const trimmedEmail = newEmail.trim();
+                if (emailList.includes(trimmedEmail)) return alert("อีเมลนี้มีอยู่แล้ว");
+                setEmailList(prev => [...prev, trimmedEmail]);
+                setNewEmail(''); 
             };
 
-            // ลบอีเมลออกจากลิสต์
             const removeEmail = (index) => {
-                const updatedList = emailList.filter((_, i) => i !== index);
-                setEmailList(updatedList);
+                setEmailList(prev => prev.filter((_, i) => i !== index));
             };
 
             const handleSaveConfig = () => {
                 setIsAction(true);
-                db.ref('/settings/notifications').update({
-                    line_webhook: lineWebhook.trim(),
-                    email_receiver: emailList.join(', '), // บันทึกกลับเป็น string คั่นด้วย comma
+                const payload = {
+                    line_webhook: (lineWebhook || DEFAULT_WEBHOOK).trim(),
+                    email_receiver: emailList.length > 0 ? emailList.join(', ') : DEFAULT_EMAILS.join(', '),
                     updated_at: firebase.database.ServerValue.TIMESTAMP
-                }).then(() => {
-                    alert("✅ บันทึกการตั้งค่าทีมเรียบร้อย!");
+                };
+                try { localStorage.setItem('farm_notification_settings', JSON.stringify(payload)); } catch (err) {}
+                db.ref('/settings/notifications').update(payload).then(() => {
+                    alert("✅ บันทึกการตั้งค่าถาวรเรียบร้อย!");
                     setIsAction(false);
                 }).catch(err => {
                     alert("❌ บันทึกไม่สำเร็จ: " + err.message);
@@ -163,7 +256,7 @@
 
             const handleQuickNotify = async () => {
                 setIsAction(true);
-                await sendAlert("🔔 แจ้งเตือนด่วน: ตรวจสอบระบบฟาร์มประจำวัน");
+                await sendAlert("🔔 แจ้งเตือนด่วน: ตรวจสอบระบบฟาร์มเห็ดประจำวัน");
                 alert("🚀 ส่งสัญญาณเรียบร้อย!");
                 setIsAction(false);
             };
@@ -173,7 +266,7 @@
                 setIsAction(true);
                 await sendAlert(`📢 ประกาศ: ${broadcastMsg}`);
                 setBroadcastMsg('');
-                alert("🚀 ประกาศเรียบร้อย!");
+                alert("🚀 ส่งประกาศเรียบร้อย!");
                 setIsAction(false);
             };
 
@@ -238,7 +331,7 @@
                                 <div className="flex gap-2 mb-4 px-1">
                                     <input 
                                         type="email"
-                                        className="flex-1 p-5 bg-gray-50/70 border-none rounded-[1.8rem] text-xs outline-none shadow-inner input-focus transition-all"
+                                        className="w-full p-5 bg-gray-50/70 border-none rounded-[1.8rem] text-xs outline-none shadow-inner input-focus transition-all"
                                         placeholder="พิมพ์อีเมล เช่น admin@mail.com"
                                         value={newEmail}
                                         onChange={(e) => setNewEmail(e.target.value)}
@@ -252,7 +345,6 @@
                                     </button>
                                 </div>
 
-                                {/* รายการอีเมลที่เพิ่มแล้ว */}
                                 <div className="flex flex-wrap gap-2 px-2 min-h-[40px]">
                                     {emailList.length > 0 ? emailList.map((email, idx) => (
                                         <div key={idx} className="flex items-center gap-2 bg-[#344E41]/10 text-[#344E41] py-2 px-4 rounded-full border border-[#344E41]/20 animate-in">
@@ -296,7 +388,7 @@
                         </div>
                     </div>
 
-                    <SharedNavbar activePage="alert" />
+                    <SharedNavbar />
                 </div>
             );
         };

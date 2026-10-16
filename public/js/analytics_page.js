@@ -2,77 +2,139 @@ const { useState, useEffect, useRef, useMemo } = React;
 
 const AnalyticsApp = () => {
     
-    const simulatedLogs = useMemo(() => {
-        const data = [];
-        const start = new Date(2026, 1, 2, 0, 0); // 2 กุมภาพันธ์ 2026
-        const totalPoints = 14 * 24 * 2; 
-
-        for (let i = 0; i < totalPoints; i++) {
-            const current = new Date(start.getTime() + i * 30 * 60 * 1000);
-            const hour = current.getHours();
-            
-           
-            const baseTemp = 29 + Math.sin((hour - 9) * Math.PI / 12) * 5;
-            const temp = parseFloat((baseTemp + (Math.random() * 1.2 - 0.6)).toFixed(1));
-            
-            const baseHumid = 75 - Math.sin((hour - 9) * Math.PI / 12) * 15;
-            const humid = Math.round(baseHumid + (Math.random() * 4 - 2));
-
-            data.push({
-                id: `sim-${i}`,
-                timestamp: current.getTime(),
-                ts: current.toLocaleString('th-TH', { 
-                    day: '2-digit', month: '2-digit', year: 'numeric', 
-                    hour: '2-digit', minute: '2-digit' 
-                }),
-                month: current.getMonth(),
-                hour: hour,
-                temp: temp,
-                humid: humid,
-                status: 'Verified'
-            });
-        }
-        return data;
-    }, []);
-
-    // --- 2. STATES ---
-    const [selectedMonth, setSelectedMonth] = useState(1); // เริ่มที่กุมภาพันธ์
+    // --- 1. STATES สำหรับรองรับข้อมูลจาก Google Sheets ---
     const [loading, setLoading] = useState(true);
-    const [realtimeLogs, setRealtimeLogs] = useState([]); // ข้อมูลปัจจุบันจาก Firebase
+    const [selectedMonth, setSelectedMonth] = useState(new Date().getMonth()); 
+    const [realtimeLogs, setRealtimeLogs] = useState([]); 
+    const [sheetLogs, setSheetLogs] = useState([]); 
+    const [avgDayTemp, setAvgDayTemp] = useState('--');
+    const [avgNightTemp, setAvgNightTemp] = useState('--');
 
     const monthNames = ["มกราคม", "กุมภาพันธ์", "มีนาคม", "เมษายน", "พฤษภาคม", "มิถุนายน", "กรกฎาคม", "สิงหาคม", "กันยายน", "ตุลาคม", "พฤศจิกายน", "ธันวาคม"];
     const statsChartRef = useRef(null);
     const chartInstance = useRef(null);
 
-    // --- 3. การประมวลผลกราฟ (รองรับทั้ง Simulation และ Real-time) ---
-    const hourlyStats = useMemo(() => {
-        // เลือกแหล่งข้อมูลตามเดือนที่เลือก
-        const sourceData = (selectedMonth === 1) ? simulatedLogs : realtimeLogs;
-        
-        return Array(24).fill(0).map((_, h) => {
-            const hourData = sourceData.filter(d => {
-                if (d.hour !== undefined && selectedMonth === 1) return d.hour === h;
-                // สำหรับข้อมูลจริง ดึงชั่วโมงจาก timestamp
-                const date = d.timestamp ? new Date(d.timestamp) : null;
-                return date ? date.getHours() === h : false;
+    // ลิงก์เชื่อมโยง Google Sheets 
+    const SPREADSHEET_ID = "1DQazJGvt4Y_IIAd-Z1-mf1IKqaxq0gwyFVJO6ZtgPK8";
+    const SHEET_NAME = "Sheet1"; 
+    const googleSheetUrl = `https://docs.google.com/spreadsheets/d/${SPREADSHEET_ID}/gviz/tq?tqx=out:json&sheet=${SHEET_NAME}`;
+
+    // --- 2. FETCH GOOGLE SHEETS DATA ---
+    useEffect(() => {
+        fetch(googleSheetUrl)
+            .then(res => res.text())
+            .then(text => {
+                const startIdx = text.indexOf('{');
+                const endIdx = text.lastIndexOf('}');
+                if (startIdx === -1 || endIdx === -1) throw new Error("รูปแบบข้อมูลภายนอกไม่ถูกต้อง");
+                
+                const jsonString = text.substring(startIdx, endIdx + 1);
+                const json = JSON.parse(jsonString);
+                
+                const rows = (json.table && json.table.rows) ? json.table.rows : []; 
+
+                if (rows.length === 0) {
+                    setSheetLogs([]);
+                    setLoading(false);
+                    return;
+                }
+
+                const parsedData = rows.map((row, i) => {
+                    if (!row || !row.c) return null;
+                    
+                    // ดึงค่ามาเช็คความว่างเปล่า
+                    const timeValue = row.c[0] ? String(row.c[0].f || row.c[0].v) : "";
+                    const tempVal = row.c[1] ? parseFloat(row.c[1].v) : null;
+                    const humidVal = row.c[2] ? Math.round(row.c[2].v) : null;
+                    
+                    // 🟢 ถ้าเป็นแถวว่าง หรือค่าอุณหภูมิไม่มีอยู่จริง (เช่น แถวที่ 2-161 ที่ไม่มีข้อมูล) ให้โยนทิ้งไปเลย ไม่เอามาคำนวณ
+                    if (timeValue === "" || timeValue === "null" || isNaN(tempVal) || tempVal === null) return null;
+
+                    let currentHour = 0;
+                    let logDay = 1;
+                    let logMonth = new Date().getMonth();
+
+                    try {
+                        if (timeValue.includes(" ") || timeValue.includes("T")) {
+                            const separator = timeValue.includes("T") ? "T" : " ";
+                            const timePart = timeValue.split(separator)[1];
+                            if (timePart) currentHour = parseInt(timePart.split(":")[0]);
+                        } else if (timeValue.includes(":")) {
+                            currentHour = parseInt(timeValue.split(":")[0]);
+                        }
+
+                        const datePart = timeValue.split(/[ T]/)[0];
+                        if (datePart.includes("/")) {
+                            const tokens = datePart.split("/");
+                            logDay = parseInt(tokens[0]) || 1;
+                            logMonth = (parseInt(tokens[1]) - 1) >= 0 ? (parseInt(tokens[1]) - 1) : logMonth;
+                        } else if (datePart.includes("-")) {
+                            const tokens = datePart.split("-");
+                            if (tokens[0].length === 4) {
+                                logDay = parseInt(tokens[2]) || 1;
+                                logMonth = (parseInt(tokens[1]) - 1) >= 0 ? (parseInt(tokens[1]) - 1) : logMonth;
+                            }
+                        }
+                    } catch (e) {
+                        console.warn(e);
+                    }
+
+                    return {
+                        id: `sheet-${i}`,
+                        ts: timeValue,
+                        hour: isNaN(currentHour) ? 0 : currentHour,
+                        temp: tempVal,
+                        humid: humidVal !== null && !isNaN(humidVal) ? humidVal : "--",
+                        status: 'Verified',
+                        day: logDay,
+                        month: logMonth
+                    };
+                }).filter(item => item !== null); // 🟢 กรองแถวที่เป็น null (แถวว่าง) ออกไปให้หมดเกลี้ยง
+
+                setSheetLogs(parsedData);
+
+                const dayItems = parsedData.filter(d => d.hour >= 6 && d.hour <= 18);
+                const nightItems = parsedData.filter(d => d.hour < 6 || d.hour > 18);
+
+                if (dayItems.length > 0) {
+                    const daySum = dayItems.reduce((acc, item) => acc + item.temp, 0);
+                    setAvgDayTemp((daySum / dayItems.length).toFixed(1));
+                }
+                if (nightItems.length > 0) {
+                    const nightSum = nightItems.reduce((acc, item) => acc + item.temp, 0);
+                    setAvgNightTemp((nightSum / nightItems.length).toFixed(1));
+                }
+                setLoading(false);
+            })
+            .catch(err => {
+                console.error(err);
+                setLoading(false);
             });
+    }, [googleSheetUrl]);
 
-            if (hourData.length === 0) return { hour: h, temp: null };
+    // --- 3. การประมวลผลกราฟแปรผันอุณหภูมิราย 24 ชั่วโมง ---
+    const hourlyStats = useMemo(() => {
+        const filteredData = sheetLogs.filter(d => d.month === selectedMonth);
+        const sourceData = filteredData.length > 0 ? filteredData : sheetLogs;
 
-            const validTemps = hourData.map(d => parseFloat(d.temp_c || d.temp)).filter(t => !isNaN(t));
-            const avgTemp = validTemps.length > 0 ? validTemps.reduce((a, b) => a + b, 0) / validTemps.length : null;
-            
-            return { hour: h, temp: avgTemp ? parseFloat(avgTemp.toFixed(1)) : null };
+        return Array(24).fill(0).map((_, h) => {
+            const hourData = sourceData.filter(d => d.hour === h);
+            if (hourData.length === 0) {
+                const allTemps = sourceData.map(d => d.temp);
+                const backupTemp = allTemps.length > 0 ? allTemps.reduce((a, b) => a + b, 0) / allTemps.length : 0;
+                return { hour: h, temp: backupTemp > 0 ? parseFloat(backupTemp.toFixed(1)) : null };
+            }
+            const avgTemp = hourData.reduce((acc, item) => acc + item.temp, 0) / hourData.length;
+            return { hour: h, temp: parseFloat(avgTemp.toFixed(1)) };
         });
-    }, [simulatedLogs, realtimeLogs, selectedMonth]);
+    }, [sheetLogs, selectedMonth]);
 
-    // --- 4. FIREBASE SYNC (ดึงข้อมูลจริงจาก Dashboard และ Logs) ---
+    // --- 4. FIREBASE SYNC ---
     useEffect(() => {
         const db = window.db;
         const appId = typeof __app_id !== 'undefined' ? __app_id : 'mushroom-smart-farm';
 
         if (db) {
-            // 4.1 ดึงประวัติ Logs เก่า
             const logsPath = `artifacts/${appId}/public/data/logs`;
             db.ref(logsPath).limitToLast(20).on('value', snap => {
                 const val = snap.val();
@@ -83,38 +145,15 @@ const AnalyticsApp = () => {
                         ts: data.ts || new Date(data.timestamp).toLocaleString('th-TH'),
                         temp: data.temp_c || data.temp || "--",
                         humid: data.hum_air || data.humid || "--",
-                        timestamp: data.timestamp || Date.now()
+                        status: 'Live'
                     })).reverse();
                     setRealtimeLogs(list);
                 }
             });
-
-            // 4.2 ดึงค่าปัจจุบันจาก Sensor (Dashboard) มาใส่ในตาราง Real-time
-            db.ref('/sensor').on('value', snap => {
-                const data = snap.val();
-                if (data) {
-                    const liveEntry = {
-                        id: 'live-' + Date.now(),
-                        ts: new Date().toLocaleString('th-TH'),
-                        temp: data.temp_c,
-                        humid: data.hum_air,
-                        timestamp: Date.now(),
-                        status: 'Live'
-                    };
-                    setRealtimeLogs(prev => {
-                        // ป้องกันข้อมูลซ้ำถ้าค่าเซนเซอร์ไม่เปลี่ยน
-                        if (prev.length > 0 && prev[0].temp === liveEntry.temp && prev[0].humid === liveEntry.humid) return prev;
-                        return [liveEntry, ...prev].slice(0, 50);
-                    });
-                }
-            });
         }
-        
-        const timer = setTimeout(() => setLoading(false), 1000);
-        return () => clearTimeout(timer);
     }, []);
 
-    // --- 5. การสร้างกราฟ ---
+    // --- 5. การอัปเดต Render เส้นกราฟ Chart.js ---
     useEffect(() => {
         if (!loading && statsChartRef.current && typeof Chart !== 'undefined') {
             const ctx = statsChartRef.current.getContext('2d');
@@ -163,15 +202,13 @@ const AnalyticsApp = () => {
         </div>
     );
 
-    const filteredSimLogs = simulatedLogs.filter(log => log.month === selectedMonth);
-
     return (
         <div className="min-h-screen bg-[#F8F9FA] pb-40 font-['Kanit']">
             <header className="max-w-7xl mx-auto p-6 md:p-10 flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
                 <div>
                     <h1 className="text-4xl font-black text-[#1B2E24] tracking-tight uppercase leading-none">การวิเคราะห์</h1>
                     <p className="text-emerald-600 font-bold text-xs mt-2 uppercase tracking-widest flex items-center gap-2">
-                       <span className="w-2 h-2 bg-emerald-500 rounded-full animate-ping"></span> ประวัติการเก็บข้อมูล
+                        <span className="w-2 h-2 bg-emerald-500 rounded-full animate-ping"></span> ประวัติการเก็บข้อมูล Google Sheets
                     </p>
                 </div>
                 <div className="flex items-center gap-3">
@@ -180,14 +217,12 @@ const AnalyticsApp = () => {
                         onChange={(e) => setSelectedMonth(parseInt(e.target.value))}
                         className="bg-white border-2 border-gray-100 rounded-2xl px-6 py-3 shadow-sm font-bold outline-none cursor-pointer focus:border-emerald-500 transition-all"
                     >
-                        {monthNames.map((m, i) => <option key={i} value={i} disabled={i !== 1 && i !== new Date().getMonth()}>{m}</option>)}
+                        {monthNames.map((m, i) => <option key={i} value={i}>{m}</option>)}
                     </select>
                 </div>
             </header>
 
             <main className="max-w-7xl mx-auto px-6 space-y-12">
-                
-                {/* 1. HOURLY TEMPERATURE TREND */}
                 <section className="bg-white rounded-[3.5rem] p-10 shadow-xl border border-white relative overflow-hidden">
                     <div className="flex flex-col md:flex-row justify-between items-start md:items-center mb-10 gap-4">
                         <div>
@@ -196,15 +231,15 @@ const AnalyticsApp = () => {
                                 แนวโน้มอุณหภูมิรายชั่วโมง (Average Temperature Trend)
                             </h3>
                             <p className="text-sm font-bold text-[#1B2E24]">
-                                {selectedMonth === 1 ? 'ข้อมูลจำลองกุมภาพันธ์ (เป้าหมาย 25°C - 35°C)' : 'ข้อมูลจริงจาก Sensor Dashboard'}
+                                ข้อมูลอัปเดตแบบเรียลไทม์จาก Google Sheets ของฟาร์ม
                             </p>
                         </div>
                         <div className="bg-emerald-50 text-emerald-600 px-4 py-2 rounded-full text-[10px] font-black uppercase border border-emerald-100">
-                           Scale: 20°C - 40°C
+                            Scale: 20°C - 40°C
                         </div>
                     </div>
 
-                    <div className="h-80 w-full">
+                    <div className="Tabledata" style={{ height: '350px', position: 'relative' }}>
                         <canvas ref={statsChartRef}></canvas>
                     </div>
 
@@ -213,20 +248,19 @@ const AnalyticsApp = () => {
                             <div className="p-3 bg-white rounded-2xl text-emerald-500 shadow-sm"><i data-lucide="moon" className="w-5 h-5"></i></div>
                             <div>
                                 <p className="text-[9px] font-black text-emerald-400 uppercase">อุณหภูมิกลางคืน</p>
-                                <p className="text-sm font-bold text-emerald-700">เฉลี่ย 25°C - 28°C</p>
+                                <p className="text-sm font-bold text-emerald-700">เฉลี่ย {avgNightTemp}°C</p>
                             </div>
                          </div>
                          <div className="bg-orange-50 p-5 rounded-[2rem] min-w-[260px] border border-orange-100 flex items-center gap-4">
                             <div className="p-3 bg-white rounded-2xl text-orange-500 shadow-sm"><i data-lucide="sun" className="w-5 h-5"></i></div>
                             <div>
                                 <p className="text-[9px] font-black text-orange-400 uppercase">อุณหภูมิกลางวัน</p>
-                                <p className="text-sm font-bold text-orange-700">เฉลี่ย 31°C - 35°C</p>
+                                <p className="text-sm font-bold text-orange-700">เฉลี่ย {avgDayTemp}°C</p>
                             </div>
                          </div>
                     </div>
                 </section>
 
-                {/* 2. REAL-TIME LOGS (ตารางข้อมูลปัจจุบัน) */}
                 <div className="bg-white rounded-[3.5rem] p-10 shadow-xl border border-white">
                     <div className="flex justify-between items-center mb-8">
                         <h3 className="text-[11px] font-black text-gray-400 uppercase tracking-widest">ข้อมูลบันทึกปัจจุบัน (Real-time Logs)</h3>
@@ -250,9 +284,7 @@ const AnalyticsApp = () => {
                                         <td className="py-6 text-sm font-black text-center text-[#1B2E24]">{log.temp}</td>
                                         <td className="py-6 text-sm font-black text-center text-blue-500/70">{log.humid}</td>
                                         <td className="py-6 text-right px-4">
-                                            <span className={`text-[9px] font-black px-3 py-1.5 rounded-xl uppercase border ${log.status === 'Live' ? 'bg-blue-50 text-blue-600 border-blue-100' : 'bg-gray-50 text-gray-400 border-gray-100'}`}>
-                                                {log.status || 'Verified'}
-                                            </span>
+                                            <span className="text-[9px] font-black px-3 py-1.5 rounded-xl uppercase border bg-blue-50 text-blue-600 border-blue-100">Live</span>
                                         </td>
                                     </tr>
                                 )) : (
@@ -270,13 +302,10 @@ const AnalyticsApp = () => {
                     </div>
                 </div>
 
-                {/* 3. SIMULATED HISTORY (ข้อมูลจำลองกุมภาพันธ์) */}
                 <div className="bg-white rounded-[3.5rem] p-10 shadow-xl border border-white">
                     <div className="flex justify-between items-center mb-10">
-                        <h3 className="text-[11px] font-black text-gray-400 uppercase tracking-widest">ประวัติย้อนหลังจำลอง: กุมภาพันธ์</h3>
-                        <span className="text-[10px] font-black bg-gray-50 text-gray-400 px-3 py-1.5 rounded-xl border border-gray-100 uppercase">
-                           Full 14 Days History
-                        </span>
+                        <h3 className="text-[11px] font-black text-gray-400 uppercase tracking-widest">ประวัติย้อนหลังบันทึก: Google Sheet</h3>
+                        <span className="text-[10px] font-black bg-gray-50 text-gray-400 px-3 py-1.5 rounded-xl border border-gray-100 uppercase">Live Rows History</span>
                     </div>
                     
                     <div className="overflow-x-auto rounded-3xl h-96 custom-scrollbar">
@@ -290,34 +319,46 @@ const AnalyticsApp = () => {
                                 </tr>
                             </thead>
                             <tbody className="divide-y divide-gray-50">
-                                {filteredSimLogs.map((log, i) => (
+                                {sheetLogs.length > 0 ? sheetLogs.map((log, i) => (
                                     <tr key={i} className="hover:bg-gray-50/50 transition-colors group">
                                         <td className="py-6 px-4 text-xs font-bold text-gray-400 group-hover:text-[#1B2E24]">{log.ts}</td>
                                         <td className="py-6 text-sm font-black text-center text-[#1B2E24]">{log.temp}</td>
                                         <td className="py-6 text-sm font-black text-center text-blue-500/70">{log.humid}</td>
                                         <td className="py-6 text-right px-4">
-                                            <span className="text-[9px] font-black bg-emerald-50 text-emerald-600 px-3 py-1.5 rounded-xl uppercase border border-emerald-100/50">History</span>
+                                            <span className="text-[9px] font-black bg-emerald-50 text-emerald-600 px-3 py-1.5 rounded-xl uppercase border border-emerald-100/50">Sheet</span>
                                         </td>
                                     </tr>
-                                ))}
+                                )) : (
+                                    <tr>
+                                        <td colSpan="4" className="py-20 text-center opacity-40 text-xs">กำลังดึงข้อมูลประวัติจาก Google Sheets...</td>
+                                    </tr>
+                                )}
                             </tbody>
                         </table>
                     </div>
                 </div>
             </main>
 
-            <nav className="fixed bottom-8 left-1/2 -translate-x-1/2 w-[92%] max-w-lg bg-[#1B2E24]/95 backdrop-blur-2xl rounded-[2.5rem] px-10 py-6 z-[500] flex justify-between items-center shadow-2xl border border-white/10">
-                <button onClick={() => window.location.href='dashboard.html'} className="flex flex-col items-center gap-1 text-gray-500 hover:text-white transition-all">
-                    <i data-lucide="layout-dashboard" className="w-5 h-5"></i>
-                    <span className="text-[8px] uppercase font-black tracking-widest">หน้าเเรก</span>
+            <nav className="fixed bottom-8 left-1/2 -translate-x-1/2 w-[92%] max-w-lg bg-white/80 backdrop-blur-2xl rounded-[2.5rem] px-8 py-5 z-[500] flex justify-between items-center shadow-2xl border border-white/50">
+                <button onClick={() => window.location.href='dashboard.html'} className="flex flex-col items-center gap-1 text-gray-400 font-bold">
+                    <i data-lucide="layout-dashboard" className="w-5 h-5 !text-gray-400"></i>
+                    <span className="text-[8px] uppercase tracking-widest">หน้าเเรก</span>
                 </button>
-                <button className="flex flex-col items-center gap-1 text-emerald-400 scale-110 font-black">
-                    <i data-lucide="bar-chart-horizontal" className="w-5 h-5"></i>
+                <div className="w-[1px] h-6 bg-gray-200/50"></div>
+                <button onClick={() => window.location.href='dashboard.html'} className="flex flex-col items-center gap-1 text-gray-400 font-bold">
+                    <i data-lucide="settings-2" className="w-5 h-5 !text-gray-400"></i>
+                    <span className="text-[8px] uppercase tracking-widest">ควบคุม</span>
+                </button>
+                <div className="w-[1px] h-6 bg-gray-200/50"></div>
+                <button className="flex flex-col items-center gap-1 text-[#344E41] scale-110 font-black">
+                    <i data-lucide="bar-chart-horizontal" className="w-5 h-5 !text-[#344E41]"></i>
                     <span className="text-[8px] uppercase tracking-widest">สถานะ</span>
                 </button>
-                <button onClick={() => window.location.href='notifications.html'} className="flex flex-col items-center gap-1 text-gray-500 hover:text-white transition-all">
-                    <i data-lucide="bell-ring" className="w-5 h-5"></i>
-                    <span className="text-[8px] uppercase font-black tracking-widest">เเจ้งเตือน</span>
+                <div className="w-[1px] h-6 bg-gray-200/50"></div>
+                <button onClick={() => window.location.href='notifications.html'} className="flex flex-col items-center gap-1 text-gray-400 relative font-bold">
+                    <i data-lucide="bell-ring" className="w-5 h-5 !text-gray-400"></i>
+                    <div className="absolute top-0 right-1 w-2 h-2 bg-red-500 rounded-full border-2 border-white"></div>
+                    <span className="text-[8px] uppercase tracking-widest">เเจ้งเตือน</span>
                 </button>
             </nav>
 

@@ -1,4 +1,5 @@
-const { useState } = React;
+// ดึงฟังก์ชันที่จำเป็นจาก React object
+const { useState, useEffect } = React;
 
 const LoginPage = () => {
     const [email, setEmail] = useState('');
@@ -6,10 +7,24 @@ const LoginPage = () => {
     const [loading, setLoading] = useState(false);
     const [error, setError] = useState('');
 
+    // เรียกใช้งานไอคอนหลังจาก Component แสดงผลเสร็จแล้ว
+    useEffect(() => {
+        if (window.lucide) {
+            window.lucide.createIcons();
+        }
+    }, []);
+
     const handleLogin = (e) => {
         e.preventDefault();
         setLoading(true);
         setError('');
+
+        if (!window.auth) {
+            setLoading(false);
+            setError('ระบบเชื่อมต่อ Firebase ขัดข้อง');
+            console.error("Auth object not found!");
+            return;
+        }
 
         // เรียกใช้ auth จาก config.js
         window.auth.signInWithEmailAndPassword(email, password)
@@ -27,7 +42,7 @@ const LoginPage = () => {
         <div className="bg-white/80 backdrop-blur-2xl p-10 rounded-[3rem] shadow-2xl border border-white">
             <div className="text-center mb-10">
                 <div className="w-20 h-20 bg-[#5D4037] rounded-[2rem] flex items-center justify-center mx-auto mb-4 shadow-xl text-white">
-                    <i data-lucide="sprout" style={{width: 40, height: 40}}></i>
+                    <i data-lucide="sprout" className="w-10 h-10"></i>
                 </div>
                 <h1 className="text-2xl font-bold text-gray-800">Smart Farm</h1>
                 <p className="text-gray-400 text-xs mt-2 uppercase tracking-widest">Management System</p>
@@ -41,6 +56,7 @@ const LoginPage = () => {
                         className="w-full px-6 py-4 bg-gray-50 border-none rounded-2xl focus:ring-2 focus:ring-[#5D4037]/20 outline-none text-sm transition-all"
                         placeholder="admin@farm.com"
                         onChange={(e) => setEmail(e.target.value)}
+                        required
                     />
                 </div>
                 <div className="space-y-2">
@@ -50,6 +66,7 @@ const LoginPage = () => {
                         className="w-full px-6 py-4 bg-gray-50 border-none rounded-2xl focus:ring-2 focus:ring-[#5D4037]/20 outline-none text-sm transition-all"
                         placeholder="••••••••"
                         onChange={(e) => setPassword(e.target.value)}
+                        required
                     />
                 </div>
 
@@ -68,4 +85,17 @@ const LoginPage = () => {
     );
 };
 
-ReactDOM.createRoot(document.getElementById('login-root')).render(<LoginPage />);
+// เช็กความพร้อมของโครงสร้าง HTML (DOM) ก่อนทำการรันระบบ ป้องกันปัญหาหน้าขาว
+const mountLogin = () => {
+    const rootElement = document.getElementById('login-root');
+    if (rootElement) {
+        const root = ReactDOM.createRoot(rootElement);
+        root.render(<LoginPage />);
+    }
+};
+
+if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', mountLogin);
+} else {
+    mountLogin();
+}
